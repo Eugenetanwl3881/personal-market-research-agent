@@ -1,4 +1,6 @@
 from types import SimpleNamespace
+import json
+import sys
 
 import pytest
 from langchain_core.documents import Document
@@ -75,7 +77,7 @@ def test_metrics_include_misses_and_do_not_count_errors_as_abstentions():
 
         return SimpleNamespace(invoke=invoke)
 
-    retriever = SimpleNamespace(model_copy=scoped_copy, k=2, candidate_k=20, score_threshold=0.45)
+    retriever = SimpleNamespace(model_copy=scoped_copy, k=2, candidate_k=20, score_threshold=0.45, mode="hybrid")
     report = evaluate_retrieval(RetrievalDataset(version=1, cases=cases), retriever)
     metrics = report["metrics"]
     assert metrics["source_hit_rate_at_k"] == 0.5
@@ -85,6 +87,42 @@ def test_metrics_include_misses_and_do_not_count_errors_as_abstentions():
     assert metrics["errors"] == 1
     assert metrics["passed"] == 1
     assert ticker_scopes == [["AAPL"], ["AAPL"], ["AAPL"]]
+    assert report["settings"]["mode"] == "hybrid"
+    assert report["timing"]["mean_retrieval_seconds"] >= 0
+
+
+@pytest.mark.parametrize("mode", ["vector", "bm25", "hybrid"])
+@pytest.mark.parametrize("custom_output", [False, True])
+def test_cli_passes_mode_and_saves_separate_results(tmp_path, monkeypatch, capsys, mode, custom_output):
+    from market_research import evaluate
+    from market_research.rag import ScoreThresholdRetriever
+
+    cases = tmp_path / "cases.json"
+    cases.write_text(RetrievalDataset(version=1, cases=[
+        make_case(answerable=False, expected_evidence=[]),
+    ]).model_dump_json())
+    (tmp_path / "market_research_knowledge.manifest.json").write_text('{"index_signature": "same-corpus"}')
+    captured = {}
+
+    def build(**kwargs):
+        captured.update(kwargs)
+        return ScoreThresholdRetriever(vector_store=None, mode=kwargs["mode"])
+
+    monkeypatch.setattr(evaluate, "build_knowledge_retriever", build)
+    monkeypatch.setattr(ScoreThresholdRetriever, "_get_relevant_documents", lambda self, query: [])
+    monkeypatch.setattr(evaluate, "DEFAULT_RESULTS_PATH", tmp_path / "latest.json")
+    args = ["evaluate", "--mode", mode, "--cases", str(cases), "--index-dir", str(tmp_path)]
+    output = tmp_path / ("custom.json" if custom_output else f"latest_{mode}.json")
+    if custom_output:
+        args.extend(["--output", str(output)])
+    monkeypatch.setattr(sys, "argv", args)
+    assert evaluate.main() == 0
+    report = json.loads(output.read_text())
+    assert captured["mode"] == mode
+    assert report["settings"]["mode"] == mode
+    assert report["index_signature"] == "same-corpus"
+    assert report["timing"]["setup_seconds"] >= 0
+    assert f"Mode: {mode}" in capsys.readouterr().out
 
 
 def test_invalid_expectations_and_duplicate_case_ids_are_rejected():

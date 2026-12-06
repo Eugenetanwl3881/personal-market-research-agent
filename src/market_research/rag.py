@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from math import log
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
@@ -40,6 +40,7 @@ DEFAULT_RETRIEVAL_K = 2
 DEFAULT_CANDIDATE_K = 20
 DEFAULT_RELEVANCE_THRESHOLD = 0.45
 GENERIC_TICKER_SCOPE = "__generic__"
+RetrievalMode = Literal["vector", "bm25", "hybrid"]
 
 # Common question words add noise to keyword matching. Keep content words,
 # including numbers and filing terms, so this also works beyond annual reports.
@@ -158,7 +159,7 @@ class KnowledgeDocumentMetadata(BaseModel):
 
 
 class ScoreThresholdRetriever(BaseRetriever):
-    """Combine vector and keyword rankings over ticker-filtered chunks."""
+    """Select vector, BM25, or hybrid rankings over identically scoped chunks."""
 
     vector_store: Any
     k: int = DEFAULT_RETRIEVAL_K
@@ -166,6 +167,7 @@ class ScoreThresholdRetriever(BaseRetriever):
     tickers: list[str] | None = None
     candidate_k: int = DEFAULT_CANDIDATE_K
     keyword_documents: list[Document] = Field(default_factory=list)
+    mode: RetrievalMode = "hybrid"
 
     def _report_scope(self, query: str) -> dict[str, str | int]:
         """Treat an explicit annual report and year as source constraints."""
@@ -247,13 +249,15 @@ class ScoreThresholdRetriever(BaseRetriever):
         )
 
     def _get_relevant_documents(self, query: str) -> list[Document]:
-        """Fuse BM25 and vector candidates, then return at most k chunks.
+        """Run selected searches and return at most k chunks with page context.
 
         Reciprocal rank fusion uses positions rather than comparing incompatible
         BM25 and cosine scores. Keyword ranks have twice the weight to help
         precise filing terms compete with semantically similar boilerplate.
         The cosine threshold applies to vector candidates only; keyword search
         can recover passages that vector search did not select.
+        Single-search modes preserve that search's order: applying reciprocal
+        rank to just one list is monotonic and cannot change its ranking.
         """
         allowed_scopes = {*self.tickers, GENERIC_TICKER_SCOPE} if self.tickers else None
         report_scope = self._report_scope(query)
@@ -268,10 +272,10 @@ class ScoreThresholdRetriever(BaseRetriever):
             search_text,
             k=max(self.k, self.candidate_k),
             filter=self._metadata_filter(query),
-        )
+        ) if self.mode != "bm25" else []
         keyword_matches = _keyword_search(
             search_text, keyword_documents, max(self.k, self.candidate_k),
-        )
+        ) if self.mode != "vector" else []
         candidates: dict[str, Document] = {}
         scores: dict[str, float] = {}
         evidence_scores: dict[str, dict[str, float]] = {}
@@ -805,6 +809,7 @@ def build_knowledge_retriever(
     persist_directory: str | Path | None = None,
     collection_name: str = DEFAULT_COLLECTION_NAME,
     force_rebuild: bool = False,
+    mode: RetrievalMode = "hybrid",
 ):
     """Build or reuse a persistent, relevance-filtered knowledge retriever."""
     if k <= 0:
@@ -813,6 +818,8 @@ def build_knowledge_retriever(
         raise ValueError("score_threshold must be between zero and one.")
     if candidate_k <= 0:
         raise ValueError("candidate_k must be greater than zero.")
+    if mode not in {"vector", "bm25", "hybrid"}:
+        raise ValueError("mode must be vector, bm25, or hybrid.")
 
     requested_tickers = list(dict.fromkeys(
         ticker.strip().upper()
@@ -828,10 +835,11 @@ def build_knowledge_retriever(
         persist_directory=persist_directory,
         collection_name=collection_name,
         force_rebuild=force_rebuild,
-        require_embedding_function=True,
+        require_embedding_function=mode != "bm25",
     )
 
     return ScoreThresholdRetriever(
+        mode=mode,
         vector_store=prepared.vector_store,
         k=k,
         score_threshold=score_threshold,

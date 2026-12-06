@@ -23,6 +23,8 @@
 - Standalone `market-research-index` command for explicit knowledge ingestion.
 - Deterministic RAG retrieval evaluation cases for company, methodology, and ticker filtering.
 - Real-embedding retrieval evaluation command with fifteen labelled cases, saved evidence, and baseline metrics.
+- Vector-only, BM25-only, and hybrid evaluation modes with separate result files
+  and retrieval/setup timing; normal research continues to use hybrid.
 - Final-answer evaluation runner with six evidence-sufficiency cases, mechanical review signals, and saved answer/evidence review reports.
 - Application-written missing-evidence summaries that bypass the summary model while retaining available market data and streaming.
 - Richer sectioned company and methodology documents with review/version metadata.

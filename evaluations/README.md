@@ -20,13 +20,76 @@ HF_HUB_OFFLINE=1 .venv/bin/python -m market_research.evaluate
 
 After reinstalling the editable package, `market-research-evaluate` is an
 equivalent command. Options include `--cases`, `--output`, `--knowledge-dir`,
-`--index-dir`, and `--k`.
+`--index-dir`, `--k`, and `--mode vector|bm25|hybrid`.
 
 This command runs the real local embedding model and retriever. It shares one
 loaded model/index across questions and directly supplies each case's tickers.
+With `--mode bm25`, an already compatible index needs no embedding-model load
+or query embeddings; preparing a new/changed index may still embed document text.
 It does not evaluate request parsing or call OpenCode, Tavily, or Yahoo Finance.
 Normal incremental-index compatibility rules still apply. Reports also record
 `indexing_code_sha256` alongside the retriever-code hash to trace ingestion changes.
+
+## Compare search methods
+
+```bash
+HF_HUB_OFFLINE=1 python -m market_research.evaluate --mode vector
+HF_HUB_OFFLINE=1 python -m market_research.evaluate --mode bm25
+HF_HUB_OFFLINE=1 python -m market_research.evaluate --mode hybrid
+```
+
+Modes save separate `latest_vector.json`, `latest_bm25.json`, and
+`latest_hybrid.json` reports under `evaluations/results/`. Use explicit `--output`
+paths to preserve historical runs. Hybrid remains the default for evaluation
+and normal application queries. No new indexing or ranking configuration is
+required merely to switch modes.
+
+Vector mode calls only vector search and applies the existing cosine threshold.
+BM25 mode calls only keyword search. Hybrid calls both and uses the existing
+weighted reciprocal-rank fusion. Single-search modes retain their original
+ordering; rank-fusion scores from those modes are not raw similarity scores.
+All modes keep the same topic preparation, company/report/year filters,
+candidate limit, final k, and PDF neighbor expansion. Vector mode still loads
+chunk text for topic preparation and neighboring context, but does not run BM25.
+This compares candidate selection under the current pipeline, not completely
+independent implementations of RAG.
+
+Reports record the mode, configuration, dataset hash, index signature, actual
+passages, and unchanged correctness metrics. MRR remains based on source/page
+rank; evidence-hit rate separately checks required terms in the passages.
+Timing includes each retrieval call (query embedding when used, filtering,
+search and context assembly) but excludes scoring and model/index setup. Setup
+time is recorded separately. Mean/median timings are descriptive single-run
+measurements, including the first query; they are not a controlled benchmark.
+Run sequentially on the same machine/index and repeat before making speed claims.
+The command saves results even when some cases fail, then exits with code 1.
+
+### First comparison on the fifteen-case dataset
+
+| Mode | Passed | Evidence hits among 12 answerable cases | Source/page MRR | Mean retrieval time |
+| --- | --- | --- | --- | --- |
+| Vector | 12/15 | 10/12 | 0.792 | 13.7 ms |
+| BM25 | 14/15 | 12/12 | 0.917 | 8.3 ms |
+| Hybrid | 14/15 | 12/12 | 0.958 | 16.3 ms |
+
+Local reports are saved as `evaluations/results/comparison_vector.json`,
+`comparison_bm25.json`, and `comparison_hybrid.json`. Dataset hashes, index
+signatures, and retrieval/indexing code hashes match across all three. The
+hybrid run preserves the previous metadata-refresh baseline's ordered evidence,
+outcomes, and metrics. No answer-model or market-data calls are involved.
+
+Vector-only misses Apple's product revenue categories and Microsoft's employee
+count. BM25 and hybrid recover both. Hybrid moves the expected Apple fiscal-
+calendar source/page from BM25 rank 2 to rank 1, explaining its higher source-
+based MRR. All three return passages for the unsupported exact-price forecast,
+failing the existing strict empty-result check. This does not measure whether
+the final answer would fabricate a forecast; answer evaluation is separate.
+
+These timing values are one sequential run per mode, with differing model/cache
+warmup and other local activity. They are illustrative, not speed guarantees.
+The limited, terminology-heavy dataset supports keeping hybrid as the current
+default; it does not establish a universally superior search method. Expand the
+labelled paraphrases and difficult questions before tuning or adding reranking.
 
 ## What a case means
 
@@ -89,7 +152,7 @@ test without proving that the answer model would invent an answer.
 
 ## Saved results and initial baseline
 
-The default output is `evaluations/results/latest.json`, ignored by Git. The
+The default output is `evaluations/results/latest_hybrid.json`, ignored by Git. The
 case data and evaluation code are intended to be versioned. Results include
 each question, expected evidence, actual passages, retrieval latency, settings,
 dataset hash, retriever-code hash, and the corpus/index signature. Use `--output`

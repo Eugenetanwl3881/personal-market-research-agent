@@ -23,6 +23,80 @@ from market_research.rag import (
 )
 
 
+@pytest.mark.parametrize("mode,expected", [
+    ("vector", ["vector"]), ("bm25", ["keyword"]), ("hybrid", ["keyword", "vector"]),
+])
+def test_retrieval_modes_only_call_selected_search_and_keep_filters(monkeypatch, mode, expected):
+    from market_research import rag
+
+    metadata = {"source": "report.pdf", "ticker_scope": "AAPL",
+                "document_type": "annual_report", "fiscal_year": 2025}
+    vector = Document(id="vector", page_content="Semantic match", metadata=metadata)
+    keyword = Document(id="keyword", page_content="Reportable segments", metadata=metadata)
+    wrong_company = Document(id="other", page_content="Reportable segments",
+                             metadata={**metadata, "ticker_scope": "MSFT"})
+    wrong_year = Document(id="old", page_content="Reportable segments",
+                          metadata={**metadata, "fiscal_year": 2024})
+    calls = []
+
+    class VectorStore:
+        def similarity_search_with_relevance_scores(self, query, **kwargs):
+            assert mode != "bm25"
+            calls.append("vector")
+            assert query == "reportable segments"
+            assert kwargs["k"] == 20
+            assert {"fiscal_year": 2025} in kwargs["filter"]["$and"]
+            return [(vector, 0.9), (wrong_year, 0.1)]  # Below cosine threshold.
+
+    def keyword_search(query, documents, k):
+        assert mode != "vector"
+        calls.append("bm25")
+        assert [doc.id for doc in documents] == ["keyword"]
+        assert query == "reportable segments"
+        assert k == 20
+        return [(keyword, 2.0)]
+
+    monkeypatch.setattr(rag, "_keyword_search", keyword_search)
+    retriever = ScoreThresholdRetriever(
+        mode=mode, vector_store=VectorStore(), tickers=["AAPL"],
+        keyword_documents=[keyword, wrong_company, wrong_year],
+    )
+    results = retriever.invoke("2025 annual report reportable segments")
+    assert [doc.id for doc in results] == expected
+    assert calls == (["vector", "bm25"] if mode == "hybrid" else [mode])
+    for doc in results:
+        assert ("keyword_score" in doc.metadata) == (doc.id == "keyword")
+        assert ("relevance_score" in doc.metadata) == (doc.id == "vector")
+
+
+def test_bm25_over_current_index_does_not_initialize_embeddings(tmp_path, monkeypatch):
+    from market_research import rag
+
+    knowledge = tmp_path / "knowledge"
+    knowledge.mkdir()
+    write_company_document(knowledge / "apple.md", "AAPL", "Apple", "Apple sells hardware.")
+    monkeypatch.setattr(rag, "create_embeddings", lambda: CountingEmbeddings())
+    # No explicit embeddings: both calls use the default configured model identity.
+    ingest_knowledge_base(knowledge, persist_directory=tmp_path / "index")
+
+    def forbidden():
+        pytest.fail("BM25 initialized an embedding model for an unchanged index")
+
+    monkeypatch.setattr(rag, "create_embeddings", forbidden)
+    retriever = build_knowledge_retriever(
+        knowledge, persist_directory=tmp_path / "index", mode="bm25", tickers=["AAPL"],
+    )
+    assert retriever.invoke("Apple hardware")[0].metadata["source"] == "apple.md"
+
+
+def test_retrieval_mode_validation_and_default():
+    assert ScoreThresholdRetriever(vector_store=None).mode == "hybrid"
+    with pytest.raises(ValueError, match="mode"):
+        build_knowledge_retriever(mode="unknown")
+    with pytest.raises(ValidationError):
+        ScoreThresholdRetriever(vector_store=None, mode="unknown")
+
+
 def test_hybrid_recovers_segment_answer_outside_vector_candidates():
     """Exact filing terms recover evidence even when vectors prefer certificates."""
     metadata = {

@@ -8,6 +8,7 @@ import re
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
+from statistics import median
 from time import perf_counter
 from typing import Annotated
 
@@ -119,14 +120,18 @@ def evaluate_retrieval(dataset: RetrievalDataset, retriever: ScoreThresholdRetri
         scoped_retriever = retriever.model_copy(update={"tickers": case.tickers or None})
         started = perf_counter()
         try:
-            result = score_case(case, scoped_retriever.invoke(case.question))
+            documents = scoped_retriever.invoke(case.question)
         except Exception as exc:
+            elapsed = perf_counter() - started
             # A retrieval error is a failure, never a successful abstention.
             result = {"source_rank": None, "evidence_rank": None,
                       "passed": False, "retrieved": [], "error": str(exc)}
+        else:
+            elapsed = perf_counter() - started
+            result = score_case(case, documents)
         results.append({
             **case.model_dump(), **result,
-            "retrieval_seconds": round(perf_counter() - started, 4),
+            "retrieval_seconds": round(elapsed, 6),
         })
 
     answerable = [result for result in results if result["answerable"]]
@@ -134,9 +139,16 @@ def evaluate_retrieval(dataset: RetrievalDataset, retriever: ScoreThresholdRetri
     return {
         "created_at": datetime.now(timezone.utc).isoformat(),
         "settings": {
+            "mode": retriever.mode,
             "k": retriever.k, "candidate_k": retriever.candidate_k,
             "vector_score_threshold": retriever.score_threshold,
             "embedding_model": os.getenv("RAG_EMBEDDING_MODEL") or DEFAULT_EMBEDDING_MODEL,
+        },
+        "timing": {
+            "scope": "Sequential retrieval calls, including query embedding when used; excludes index/model setup and scoring.",
+            "total_retrieval_seconds": round(sum(r["retrieval_seconds"] for r in results), 6),
+            "mean_retrieval_seconds": round(sum(r["retrieval_seconds"] for r in results) / len(results), 6),
+            "median_retrieval_seconds": median(r["retrieval_seconds"] for r in results),
         },
         "metrics": {
             "total": len(results),
@@ -170,18 +182,24 @@ def main() -> int:
     load_dotenv()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases", type=Path, default=DEFAULT_CASES_PATH)
-    parser.add_argument("--output", type=Path, default=DEFAULT_RESULTS_PATH)
+    parser.add_argument("--output", type=Path, help="Result JSON path; defaults to evaluations/results/latest_<mode>.json.")
+    parser.add_argument("--mode", choices=("vector", "bm25", "hybrid"), default="hybrid")
     parser.add_argument("--knowledge-dir", type=Path)
     parser.add_argument("--index-dir", type=Path)
     parser.add_argument("--k", type=int, default=DEFAULT_RETRIEVAL_K)
     args = parser.parse_args()
+    output = args.output or DEFAULT_RESULTS_PATH.with_name(f"latest_{args.mode}.json")
     try:
         raw_dataset = args.cases.read_bytes()
         dataset = RetrievalDataset.model_validate_json(raw_dataset)
+        setup_started = perf_counter()
         retriever = build_knowledge_retriever(
             knowledge_dir=args.knowledge_dir, persist_directory=args.index_dir, k=args.k,
+            mode=args.mode,
         )
+        setup_seconds = perf_counter() - setup_started
         report = evaluate_retrieval(dataset, retriever)
+        report["timing"]["setup_seconds"] = round(setup_seconds, 6)
         index_dir = args.index_dir or Path(os.getenv("RAG_INDEX_DIR") or DEFAULT_PERSIST_DIRECTORY)
         manifest = json.loads((index_dir / f"{DEFAULT_COLLECTION_NAME}.manifest.json").read_text())
         report["dataset"] = {
@@ -195,8 +213,8 @@ def main() -> int:
         report["indexing_code_sha256"] = hashlib.sha256(
             Path(__file__).with_name("indexing.py").read_bytes()
         ).hexdigest()
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     except (OSError, ValueError, RuntimeError) as exc:
         parser.error(str(exc))
 
@@ -212,12 +230,16 @@ def main() -> int:
             print(f"  {result['error']}")
         elif result["failure_reason"]:
             print(f"  {result['failure_reason']}")
-    print(f"\nPassed: {report['metrics']['passed']}/{report['metrics']['total']}")
+    print(f"\nMode: {args.mode}")
+    print(f"Passed: {report['metrics']['passed']}/{report['metrics']['total']}")
     for metric in ("source_hit_rate_at_k", "evidence_hit_rate_at_k",
                    "mean_reciprocal_rank", "empty_result_rate_on_unanswerable"):
         value = report["metrics"][metric]
         print(f"{metric}: {value:.3f}" if value is not None else f"{metric}: n/a")
-    print(f"Evidence and results: {args.output}")
+    print(f"Mean retrieval seconds: {report['timing']['mean_retrieval_seconds']:.6f}")
+    print(f"Median retrieval seconds: {report['timing']['median_retrieval_seconds']:.6f}")
+    print(f"Setup seconds: {report['timing']['setup_seconds']:.3f}")
+    print(f"Evidence and results: {output}")
     return 0 if all(result["passed"] for result in report["results"]) else 1
 
 

@@ -97,7 +97,7 @@ steps
 | `indexing.py` | Document/chunk identity, file fingerprints, cached chunk validation/restoration, exact-text vector reuse, incremental Chroma writes, and manifest persistence. |
 | `ingest.py` | Explicit knowledge-index preparation and incremental change reporting. |
 | `sources.py` / `fetch.py` | Official report download adapters and CLI for Apple and the verified Microsoft fiscal-2025 PDF, with generated metadata. |
-| `evaluate.py` / `evaluate_answers.py` | Labelled retrieval checks and saved final-answer/evidence reports for human review. |
+| `evaluate.py` / `evaluate_answers.py` | Vector/BM25/hybrid retrieval evaluation with timing, plus saved final-answer/evidence reports for human review. |
 | `answer.py` | Trusted section formatting, quote/news/reference grounding, prompt-injection defense, and narrative streaming. |
 | `cli.py` | User input, graph execution, and terminal output. |
 

@@ -319,7 +319,11 @@ python -m market_research.evaluate
 
 This evaluates fifteen labelled questions without calling the answer model or market
 data APIs. Results and retrieved evidence are saved to the Git-ignored
-`evaluations/results/latest.json`. See [the evaluation guide](evaluations/README.md)
+`evaluations/results/latest_hybrid.json`. Use `--mode vector`, `--mode bm25`, or
+`--mode hybrid` to compare candidate selection; each mode has a separate
+`latest_<mode>.json` output. Reports include per-query and mean/median retrieval
+time, with setup measured separately. Hybrid remains the application's default.
+See [the evaluation guide](evaluations/README.md)
 for metrics and known baseline failures. It checks retrieval directly; it does
 not evaluate request parsing or final-answer quality.
 
