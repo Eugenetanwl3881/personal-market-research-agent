@@ -1,6 +1,6 @@
 # Retrieval evaluation
 
-`retrieval_cases.json` is a manually labelled evaluation set of fifteen questions
+`retrieval_cases.json` is a manually labelled evaluation set of twenty-three questions
 for Apple, Microsoft, and methodology documents. It is outside `knowledge/` so questions and expected
 answers cannot accidentally become retrieval evidence.
 
@@ -20,7 +20,10 @@ HF_HUB_OFFLINE=1 .venv/bin/python -m market_research.evaluate
 
 After reinstalling the editable package, `market-research-evaluate` is an
 equivalent command. Options include `--cases`, `--output`, `--knowledge-dir`,
-`--index-dir`, `--k`, and `--mode vector|bm25|hybrid`.
+`--index-dir`, `--k`, `--mode vector|bm25|hybrid`, and `--threshold` (alias
+`--score-threshold`). The cutoff must be finite and between 0 and 1; it applies
+only to vector candidates and defaults to 0.45. Use explicit `--output` paths
+when varying thresholds so runs do not overwrite the same per-mode output.
 
 This command runs the real local embedding model and retriever. It shares one
 loaded model/index across questions and directly supplies each case's tickers.
@@ -92,6 +95,85 @@ default; it does not establish a universally superior search method. Expand the
 labelled paraphrases and difficult questions before tuning or adding reranking.
 
 ## What a case means
+
+### Version 3: broader wording and missing evidence
+
+Version 3 preserves all fifteen version-2 cases unchanged and adds eight cases:
+
+| New case | Purpose |
+| --- | --- |
+| `apple-regional-organization-paraphrase` | Ask about parts of the world without using reportable-segment terminology. |
+| `apple-sales-lines-paraphrase` | Ask about revenue lines/phone income without naming the disaggregated-sales table. |
+| `microsoft-operating-divisions-paraphrase` | Ask about operating divisions rather than reportable segments. |
+| `microsoft-workforce-paraphrase` | Ask for worldwide/U.S./international workforce counts using different terminology. |
+| `missing-apple-workforce-report-year` | Require the absent Apple 2024 filing, not historical figures in its 2025 filing. |
+| `missing-microsoft-cloud-report-year` | Require the absent Microsoft 2023 filing on a different topic. |
+| `missing-nvidia-report-company` | Reject substitution of an Apple/Microsoft filing for an absent issuer. |
+| `apple-azure-false-premise` | Do not substitute Microsoft Azure evidence into an Apple-only filing request. |
+
+There are now sixteen answerable and seven unanswerable cases. The four new
+answerable cases reuse facts/pages verified in the actual PDFs. Corpus-label
+tests check every expected term on every labelled page, verify the missing
+company/year reports remain absent, and confirm Azure appears in Microsoft but
+not Apple's filing. Revisit missing-report labels if those sources are added.
+Tests share one source extraction per module to avoid repeated PDF parsing.
+
+The new baseline is saved separately from version 2:
+
+```bash
+HF_HUB_OFFLINE=1 python -m market_research.evaluate --mode vector --output evaluations/results/expanded_v3_vector.json
+HF_HUB_OFFLINE=1 python -m market_research.evaluate --mode bm25 --output evaluations/results/expanded_v3_bm25.json
+HF_HUB_OFFLINE=1 python -m market_research.evaluate --mode hybrid --output evaluations/results/expanded_v3_hybrid.json
+```
+
+| Mode | Passed | Evidence hits among 16 answerable cases | Source/page MRR | Empty results among 7 unanswerable cases |
+| --- | --- | --- | --- | --- |
+| Vector | 17/23 | 11/16 | 0.656 | 6/7 |
+| BM25 | 17/23 | 12/16 | 0.688 | 5/7 |
+| Hybrid | 17/23 | 12/16 | 0.719 | 5/7 |
+
+All runs have zero execution errors and the same corpus/index signature. On the
+original fifteen cases, each mode preserves its earlier outcomes and ordered
+passages. The different aggregate metrics come from adding harder cases, not
+changing retrieval. Equal totals hide different failures: vector recovers the
+Microsoft divisions paraphrase but misses two original answerable cases;
+BM25/hybrid retain those original successes but miss that new paraphrase.
+
+### What the expanded failures reveal
+
+Additional local candidate inspection is saved in
+`evaluations/results/expanded_v3_diagnostics.json`. It checks the existing
+top-20 search candidates before final top-2 selection, both before/after the
+0.45 vector threshold and before/after the existing PDF neighbor expansion.
+It is a diagnostic snapshot from additional calls, not a new scoring rule.
+
+- **Threshold rejection:** the vector list contains answering evidence for the
+  new Apple regional query (rank 1, cosine about 0.406), Apple sales query
+  (rank 4, about 0.348), and Microsoft workforce query (rank 2, about 0.393).
+  The current 0.45 threshold excludes them. BM25's top-20 candidates do not
+  contain the expected source/page for these queries. The original vector-only
+  product-category and employee misses likewise have answering evidence below
+  threshold (about 0.414 and 0.422).
+- **Fusion ranking:** Microsoft's divisions query has a vector candidate with
+  the complete answer at rank 1 (about 0.503), but hybrid's final two passages
+  omit it. This is an evidence-ranking failure after candidate retrieval.
+- **Incomplete candidate context:** BM25's divisions query reaches an expected
+  source/page at rank 11, but that candidate still lacks the complete list after
+  bounded neighbor expansion. Finding the correct page does not guarantee
+  retrieving its answering passage.
+- **Insufficient-evidence abstention:** missing-year and missing-company cases
+  pass in all modes. BM25/hybrid return related Apple passages for the Azure
+  false premise; vector returns none. All retain the existing future-price
+  failure. Related passages fail the strict no-results rule, but do not prove
+  that the answer writer would fabricate a claim. Company/year isolation also
+  does not establish that the question's premise is answerable.
+
+These observations suggest measuring threshold sensitivity and fusion ranking
+separately before adding reranking. A reranker cannot restore evidence already
+discarded before it receives candidates. No production thresholds, weights,
+chunking, source documents, metric definitions, or answer-model cases were
+changed for this expansion. The six final-answer cases remain a separate set;
+no paid live answer evaluation was run.
 
 ```json
 {
@@ -446,3 +528,79 @@ chunk records; the following run skipped all five. The saved real retrieval run
 run's dataset, index signature, ordered evidence, outcomes, and metrics: 14/15,
 all twelve answerable cases passing, and the same strict future-price failure.
 No live answer-model evaluation was run for this metadata-processing change.
+
+## Threshold-sensitivity experiment (dataset version 3)
+
+This development experiment varies only the hybrid vector cutoff: 0.45, 0.40,
+0.35, and 0.30. Corpus, dataset, k=2, candidate_k=20 per search, keyword/vector
+fusion weights (2/1), filters, and PDF context expansion remain fixed. Each
+report records the actual settings, evidence, metrics, and provenance. Dataset,
+index, retriever-code, and indexing-code hashes match across the hybrid runs.
+No source edits, document reembedding, or answer-model calls were needed.
+The application still defaults to 0.45; this is not a holdout evaluation.
+
+Reproduce each run without overwriting the version-3 baseline:
+
+```bash
+HF_HUB_OFFLINE=1 python -m market_research.evaluate --mode hybrid --threshold 0.45 --output evaluations/results/threshold_v3_hybrid_0_45.json
+HF_HUB_OFFLINE=1 python -m market_research.evaluate --mode hybrid --threshold 0.40 --output evaluations/results/threshold_v3_hybrid_0_40.json
+HF_HUB_OFFLINE=1 python -m market_research.evaluate --mode hybrid --threshold 0.35 --output evaluations/results/threshold_v3_hybrid_0_35.json
+HF_HUB_OFFLINE=1 python -m market_research.evaluate --mode hybrid --threshold 0.30 --output evaluations/results/threshold_v3_hybrid_0_30.json
+```
+
+All runs save their results and exit with code 1 because some cases fail.
+
+| Hybrid threshold | Passed | Evidence hits | Strict empty-result successes | Source/page MRR |
+| --- | --- | --- | --- | --- |
+| 0.45 | 17/23 | 12/16 | 5/7 | 0.719 |
+| 0.40 | 17/23 | 12/16 | 5/7 | 0.719 |
+| 0.35 | 17/23 | 12/16 | 5/7 | 0.719 |
+| 0.30 | 17/23 | 12/16 | 5/7 | 0.719 |
+
+There are no gained/lost passing cases or execution errors. Some selected
+passages change, so unchanged metrics do not mean identical evidence. The 0.45
+run exactly preserves the preceding expanded baseline's passages and outcomes.
+`evaluations/results/threshold_v3_summary.json` records per-case evidence changes,
+pass deltas, the control below, and the fusion diagnostics.
+
+### Why the hybrid cutoff alone did not help
+
+At 0.30, the best answering vector candidates for the new Apple regional,
+Apple sales, Microsoft divisions, and Microsoft workforce questions survive
+the cutoff but land at fused ranks 21, 22, 21, and 21 respectively. Only two
+are returned. The detailed additional inspection is saved in
+`evaluations/results/threshold_v3_fusion_diagnostics.json`.
+
+The current rank formula gives even BM25 rank 20 a score of `2/(60+20)=0.025`,
+greater than vector-only rank 1 at `1/(60+1)≈0.0164`. Thus a vector-only
+answering passage cannot beat any of those twenty keyword candidates under
+these weights. Shared candidates receive both contributions. Lowering the
+cutoff fixes candidate retention but does not overcome this ranking behavior.
+
+### Vector-only control and the abstention tradeoff
+
+Two additional vector-only runs isolate the effect of the cutoff without fusion:
+
+```bash
+HF_HUB_OFFLINE=1 python -m market_research.evaluate --mode vector --threshold 0.45 --output evaluations/results/threshold_v3_vector_control_0_45.json
+HF_HUB_OFFLINE=1 python -m market_research.evaluate --mode vector --threshold 0.30 --output evaluations/results/threshold_v3_vector_control_0_30.json
+```
+
+| Vector threshold | Passed | Evidence hits | Strict empty-result successes | Source/page MRR |
+| --- | --- | --- | --- | --- |
+| 0.45 | 17/23 | 11/16 | 6/7 | 0.656 |
+| 0.30 | 20/23 | 15/16 | 5/7 | 0.875 |
+
+The lower cutoff recovers Apple's product categories, Microsoft's employee
+count, Apple's regional paraphrase, and Microsoft's workforce paraphrase.
+It loses the Apple/Azure strict-abstention pass; the Apple sales paraphrase and
+future-price case still fail. This demonstrates a real evidence/abstention
+tradeoff, not a general recommendation to lower the cutoff or switch modes.
+
+All 175 automated tests pass, including cutoff validation and CLI forwarding.
+The saved-case labels are development data proposed with AI assistance, not an
+independent production-accuracy estimate. Next, isolate fusion weighting using
+the full dataset, preserve all negative cases, and reserve independently written
+holdout questions before selecting new production settings. A reranker may help
+rank retained candidates, but this experiment has not established that it is
+needed. Final-answer sufficiency and citation correctness remain separate checks.

@@ -22,9 +22,13 @@
   metadata without extraction/splitting or new embeddings, including removed fields.
 - Standalone `market-research-index` command for explicit knowledge ingestion.
 - Deterministic RAG retrieval evaluation cases for company, methodology, and ticker filtering.
-- Real-embedding retrieval evaluation command with fifteen labelled cases, saved evidence, and baseline metrics.
+- Real-embedding retrieval evaluation command with twenty-three labelled cases,
+  including paraphrases, missing reports/issuers, and a company false premise,
+  with saved evidence and baseline metrics.
 - Vector-only, BM25-only, and hybrid evaluation modes with separate result files
   and retrieval/setup timing; normal research continues to use hybrid.
+- Evaluator vector-threshold override with validation and a saved version-3
+  sensitivity experiment; application threshold remains 0.45.
 - Final-answer evaluation runner with six evidence-sufficiency cases, mechanical review signals, and saved answer/evidence review reports.
 - Application-written missing-evidence summaries that bypass the summary model while retaining available market data and streaming.
 - Richer sectioned company and methodology documents with review/version metadata.

@@ -13,8 +13,15 @@ from market_research.evaluate import (
     evaluate_retrieval,
     normalize_evidence,
     score_case,
+    threshold_value,
 )
 from market_research.rag import load_knowledge_documents
+
+
+@pytest.fixture(scope="module")
+def corpus_documents():
+    """Extract real sources once for corpus-label checks in this module."""
+    return load_knowledge_documents()
 
 
 def make_case(**changes):
@@ -106,7 +113,8 @@ def test_cli_passes_mode_and_saves_separate_results(tmp_path, monkeypatch, capsy
 
     def build(**kwargs):
         captured.update(kwargs)
-        return ScoreThresholdRetriever(vector_store=None, mode=kwargs["mode"])
+        return ScoreThresholdRetriever(vector_store=None, mode=kwargs["mode"],
+                                       score_threshold=kwargs["score_threshold"])
 
     monkeypatch.setattr(evaluate, "build_knowledge_retriever", build)
     monkeypatch.setattr(ScoreThresholdRetriever, "_get_relevant_documents", lambda self, query: [])
@@ -114,15 +122,36 @@ def test_cli_passes_mode_and_saves_separate_results(tmp_path, monkeypatch, capsy
     args = ["evaluate", "--mode", mode, "--cases", str(cases), "--index-dir", str(tmp_path)]
     output = tmp_path / ("custom.json" if custom_output else f"latest_{mode}.json")
     if custom_output:
-        args.extend(["--output", str(output)])
+        args.extend(["--output", str(output), "--threshold", "0.35"])
     monkeypatch.setattr(sys, "argv", args)
     assert evaluate.main() == 0
     report = json.loads(output.read_text())
     assert captured["mode"] == mode
     assert report["settings"]["mode"] == mode
+    assert captured["score_threshold"] == (0.35 if custom_output else 0.45)
+    assert report["settings"]["vector_score_threshold"] == captured["score_threshold"]
     assert report["index_signature"] == "same-corpus"
     assert report["timing"]["setup_seconds"] >= 0
     assert f"Mode: {mode}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("value", ["-0.1", "1.1", "nan", "inf", "not-a-number"])
+def test_cli_rejects_invalid_threshold_before_loading(monkeypatch, value):
+    from market_research import evaluate
+
+    def forbidden(**kwargs):
+        pytest.fail("Invalid cutoff initialized retrieval")
+
+    monkeypatch.setattr(evaluate, "build_knowledge_retriever", forbidden)
+    monkeypatch.setattr(sys, "argv", ["evaluate", "--threshold", value])
+    with pytest.raises(SystemExit) as exc:
+        evaluate.main()
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("value", ["0", "0.30", "0.35", "0.40", "0.45", "1"])
+def test_threshold_accepts_valid_values(value):
+    assert threshold_value(value) == float(value)
 
 
 def test_invalid_expectations_and_duplicate_case_ids_are_rejected():
@@ -132,10 +161,10 @@ def test_invalid_expectations_and_duplicate_case_ids_are_rejected():
         RetrievalDataset(version=1, cases=[make_case(), make_case()])
 
 
-def test_dataset_answerable_labels_are_supported_by_the_real_sources():
+def test_dataset_answerable_labels_are_supported_by_the_real_sources(corpus_documents):
     """Validate labels without embeddings, network, or the answer model."""
     dataset = RetrievalDataset.model_validate_json(DEFAULT_CASES_PATH.read_bytes())
-    documents = load_knowledge_documents()
+    documents = corpus_documents
     for case in dataset.cases:
         for expected in case.expected_evidence:
             for page in expected.pages or [None]:
@@ -149,8 +178,8 @@ def test_dataset_answerable_labels_are_supported_by_the_real_sources():
                 ), (case.id, expected.source, page)
 
 
-def test_real_report_metadata_keeps_apple_and_microsoft_distinct():
-    documents = load_knowledge_documents()
+def test_real_report_metadata_keeps_apple_and_microsoft_distinct(corpus_documents):
+    documents = corpus_documents
     for company, ticker in [("apple", "AAPL"), ("microsoft", "MSFT")]:
         source = f"raw/{company}/annual_report_2025.pdf"
         pages = [document for document in documents if document.metadata["source"] == source]
@@ -158,3 +187,36 @@ def test_real_report_metadata_keeps_apple_and_microsoft_distinct():
         assert all(document.metadata["ticker"] == ticker for document in pages)
         assert all(document.metadata["ticker_scope"] == ticker for document in pages)
         assert all(document.metadata["fiscal_year"] == 2025 for document in pages)
+
+
+@pytest.mark.parametrize("case_id,ticker,year", [
+    ("missing-apple-report-year", "AAPL", 2023),
+    ("missing-microsoft-report-year", "MSFT", 2024),
+    ("missing-apple-workforce-report-year", "AAPL", 2024),
+    ("missing-microsoft-cloud-report-year", "MSFT", 2023),
+    ("missing-nvidia-report-company", "NVDA", 2025),
+])
+def test_missing_report_labels_remain_valid_for_local_corpus(case_id, ticker, year, corpus_documents):
+    """Adding a requested report requires revisiting its unanswerable label."""
+    dataset = RetrievalDataset.model_validate_json(DEFAULT_CASES_PATH.read_bytes())
+    case = next(case for case in dataset.cases if case.id == case_id)
+    assert not case.answerable
+    assert case.tickers == [ticker]
+    assert not any(
+        doc.metadata.get("ticker") == ticker
+        and doc.metadata.get("document_type") == "annual_report"
+        and doc.metadata.get("fiscal_year") == year
+        for doc in corpus_documents
+    ), f"The requested {ticker} {year} report is now present; update {case_id}."
+
+
+def test_azure_false_premise_label_is_company_specific(corpus_documents):
+    """Microsoft evidence exists, but must not answer an Apple-only source request."""
+    documents = corpus_documents
+    apple = [doc for doc in documents if doc.metadata.get("ticker") == "AAPL"
+             and doc.metadata.get("document_type") == "annual_report"]
+    microsoft = [doc for doc in documents if doc.metadata.get("ticker") == "MSFT"
+                 and doc.metadata.get("document_type") == "annual_report"]
+    assert apple and microsoft
+    assert not any("azure" in normalize_evidence(doc.page_content) for doc in apple)
+    assert any("azure" in normalize_evidence(doc.page_content) for doc in microsoft)

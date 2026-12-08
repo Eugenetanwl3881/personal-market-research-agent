@@ -317,12 +317,14 @@ To measure retrieval with the real embedding model and current documents:
 python -m market_research.evaluate
 ```
 
-This evaluates fifteen labelled questions without calling the answer model or market
+This evaluates twenty-three labelled questions without calling the answer model or market
 data APIs. Results and retrieved evidence are saved to the Git-ignored
 `evaluations/results/latest_hybrid.json`. Use `--mode vector`, `--mode bm25`, or
 `--mode hybrid` to compare candidate selection; each mode has a separate
 `latest_<mode>.json` output. Reports include per-query and mean/median retrieval
 time, with setup measured separately. Hybrid remains the application's default.
+Use `--threshold 0.40 --output evaluations/results/my_threshold_run.json` to
+experiment with the vector cutoff without changing application defaults.
 See [the evaluation guide](evaluations/README.md)
 for metrics and known baseline failures. It checks retrieval directly; it does
 not evaluate request parsing or final-answer quality.

@@ -21,6 +21,7 @@ from .rag import (
     DEFAULT_EMBEDDING_MODEL,
     DEFAULT_PERSIST_DIRECTORY,
     DEFAULT_RETRIEVAL_K,
+    DEFAULT_RELEVANCE_THRESHOLD,
     ScoreThresholdRetriever,
     build_knowledge_retriever,
 )
@@ -30,6 +31,17 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CASES_PATH = PROJECT_ROOT / "evaluations" / "retrieval_cases.json"
 DEFAULT_RESULTS_PATH = PROJECT_ROOT / "evaluations" / "results" / "latest.json"
 NonEmptyText = Annotated[str, Field(min_length=1)]
+
+
+def threshold_value(value: str) -> float:
+    """Reject invalid cutoffs before loading the model or touching the index."""
+    try:
+        threshold = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("threshold must be a number between 0 and 1") from exc
+    if not 0 <= threshold <= 1:
+        raise argparse.ArgumentTypeError("threshold must be between 0 and 1")
+    return threshold
 
 
 class EvaluationModel(BaseModel):
@@ -184,6 +196,11 @@ def main() -> int:
     parser.add_argument("--cases", type=Path, default=DEFAULT_CASES_PATH)
     parser.add_argument("--output", type=Path, help="Result JSON path; defaults to evaluations/results/latest_<mode>.json.")
     parser.add_argument("--mode", choices=("vector", "bm25", "hybrid"), default="hybrid")
+    parser.add_argument(
+        "--threshold", "--score-threshold", type=threshold_value,
+        default=DEFAULT_RELEVANCE_THRESHOLD,
+        help="Minimum vector relevance score; affects vector/hybrid only (default: %(default)s).",
+    )
     parser.add_argument("--knowledge-dir", type=Path)
     parser.add_argument("--index-dir", type=Path)
     parser.add_argument("--k", type=int, default=DEFAULT_RETRIEVAL_K)
@@ -195,7 +212,7 @@ def main() -> int:
         setup_started = perf_counter()
         retriever = build_knowledge_retriever(
             knowledge_dir=args.knowledge_dir, persist_directory=args.index_dir, k=args.k,
-            mode=args.mode,
+            mode=args.mode, score_threshold=args.threshold,
         )
         setup_seconds = perf_counter() - setup_started
         report = evaluate_retrieval(dataset, retriever)
@@ -231,6 +248,7 @@ def main() -> int:
         elif result["failure_reason"]:
             print(f"  {result['failure_reason']}")
     print(f"\nMode: {args.mode}")
+    print(f"Vector threshold: {args.threshold} (not applied to BM25)")
     print(f"Passed: {report['metrics']['passed']}/{report['metrics']['total']}")
     for metric in ("source_hit_rate_at_k", "evidence_hit_rate_at_k",
                    "mean_reciprocal_rank", "empty_result_rate_on_unanswerable"):

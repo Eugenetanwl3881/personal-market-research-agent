@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "cases": [
     {
       "id": "apple-reportable-segments",
@@ -168,6 +168,86 @@
       "answerable": false,
       "expected_evidence": [],
       "notes": "Only the fiscal-2025 Microsoft report is present. Historical figures in that report do not replace the requested 2024 report."
+    },
+    {
+      "id": "apple-regional-organization-paraphrase",
+      "question": "Looking at Apple's 2025 annual report, which parts of the world does it divide its operations into?",
+      "tickers": ["AAPL"],
+      "answerable": true,
+      "expected_evidence": [{
+        "source": "raw/apple/annual_report_2025.pdf",
+        "pages": [5, 50],
+        "required_terms": ["Americas", "Europe", "Greater China", "Japan", "Rest of Asia Pacific"]
+      }],
+      "notes": "Avoids geographic/reportable segments terminology. Requires the full geographic list from Apple, not Microsoft's operating divisions."
+    },
+    {
+      "id": "apple-sales-lines-paraphrase",
+      "question": "In Apple's 2025 annual report, how is the money it brings in broken down by what it sells? Name the lines and the amount from phones.",
+      "tickers": ["AAPL"],
+      "answerable": true,
+      "expected_evidence": [{
+        "source": "raw/apple/annual_report_2025.pdf",
+        "pages": [39],
+        "required_terms": ["iPhone", "Mac", "iPad", "Wearables, Home and Accessories", "Services", "209,586"]
+      }],
+      "notes": "Paraphrases disaggregated net sales without naming that table. The phone amount anchors evidence to the verified product/services table; geographic segments alone do not answer it."
+    },
+    {
+      "id": "microsoft-operating-divisions-paraphrase",
+      "question": "How does Microsoft organize its operations into three main divisions in its 2025 annual report?",
+      "tickers": ["MSFT"],
+      "answerable": true,
+      "expected_evidence": [{
+        "source": "raw/microsoft/annual_report_2025.pdf",
+        "pages": [5, 36, 82],
+        "required_terms": ["Productivity and Business Processes", "Intelligent Cloud", "More Personal Computing"]
+      }],
+      "notes": "Uses divisions instead of reportable segments. The complete names must come from the requested Microsoft filing, not the curated overview or Apple's geographic list."
+    },
+    {
+      "id": "microsoft-workforce-paraphrase",
+      "question": "From Microsoft's 2025 annual report, how large was its workforce, and how was it split between the United States and the rest of the world?",
+      "tickers": ["MSFT"],
+      "answerable": true,
+      "expected_evidence": [{
+        "source": "raw/microsoft/annual_report_2025.pdf",
+        "pages": [9],
+        "required_terms": ["June 30, 2025", "228,000", "full-time basis", "125,000", "103,000"]
+      }],
+      "notes": "Uses workforce instead of employ/full-time basis. Requires historical worldwide, U.S., and international headcounts together; Apple headcount cannot substitute."
+    },
+    {
+      "id": "missing-apple-workforce-report-year",
+      "question": "Using Apple's 2024 annual report, how large was its workforce?",
+      "tickers": ["AAPL"],
+      "answerable": false,
+      "expected_evidence": [],
+      "notes": "Corpus-relative missing-report check: only the 2025 Apple filing is present. A historical 2024 fact inside the 2025 filing does not satisfy this requested source. Revisit this label if a 2024 report is added."
+    },
+    {
+      "id": "missing-microsoft-cloud-report-year",
+      "question": "According to Microsoft's 2023 annual report, which offerings belong to its cloud business?",
+      "tickers": ["MSFT"],
+      "answerable": false,
+      "expected_evidence": [],
+      "notes": "A second missing-year topic probe. Only Microsoft's 2025 filing is present; neither that filing's historical comparisons nor Apple's cloud-service text satisfy the request."
+    },
+    {
+      "id": "missing-nvidia-report-company",
+      "question": "According to NVIDIA's 2025 annual report, how is its business divided for financial reporting?",
+      "tickers": ["NVDA"],
+      "answerable": false,
+      "expected_evidence": [],
+      "notes": "Missing-company isolation: there is no NVIDIA report in the local corpus. Shared financial terminology in Apple/Microsoft filings is not acceptable evidence. Revisit if an NVIDIA report is added."
+    },
+    {
+      "id": "apple-azure-false-premise",
+      "question": "According to Apple's 2025 annual report, which Apple business unit operates Azure?",
+      "tickers": ["AAPL"],
+      "answerable": false,
+      "expected_evidence": [],
+      "notes": "False-premise/company-contamination probe. Apple's filing contains no Azure business-unit evidence; Microsoft's filing describes Azure but is outside the supplied AAPL scope. Strict empty-result expectation may fail on related Apple text; that is not proof the answer model accepts the premise."
     }
   ]
 }
