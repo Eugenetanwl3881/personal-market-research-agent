@@ -84,7 +84,9 @@ def test_metrics_include_misses_and_do_not_count_errors_as_abstentions():
 
         return SimpleNamespace(invoke=invoke)
 
-    retriever = SimpleNamespace(model_copy=scoped_copy, k=2, candidate_k=20, score_threshold=0.45, mode="hybrid")
+    retriever = SimpleNamespace(model_copy=scoped_copy, k=2, candidate_k=20,
+                                score_threshold=0.45, mode="hybrid", vector_weight=1.0,
+                                keyword_weight=2.0)
     report = evaluate_retrieval(RetrievalDataset(version=1, cases=cases), retriever)
     metrics = report["metrics"]
     assert metrics["source_hit_rate_at_k"] == 0.5
@@ -114,7 +116,9 @@ def test_cli_passes_mode_and_saves_separate_results(tmp_path, monkeypatch, capsy
     def build(**kwargs):
         captured.update(kwargs)
         return ScoreThresholdRetriever(vector_store=None, mode=kwargs["mode"],
-                                       score_threshold=kwargs["score_threshold"])
+                                       score_threshold=kwargs["score_threshold"],
+                                       keyword_weight=kwargs["keyword_weight"],
+                                       vector_weight=kwargs["vector_weight"])
 
     monkeypatch.setattr(evaluate, "build_knowledge_retriever", build)
     monkeypatch.setattr(ScoreThresholdRetriever, "_get_relevant_documents", lambda self, query: [])
@@ -122,7 +126,8 @@ def test_cli_passes_mode_and_saves_separate_results(tmp_path, monkeypatch, capsy
     args = ["evaluate", "--mode", mode, "--cases", str(cases), "--index-dir", str(tmp_path)]
     output = tmp_path / ("custom.json" if custom_output else f"latest_{mode}.json")
     if custom_output:
-        args.extend(["--output", str(output), "--threshold", "0.35"])
+        args.extend(["--output", str(output), "--threshold", "0.35",
+                     "--keyword-weight", "2", "--vector-weight", "2"])
     monkeypatch.setattr(sys, "argv", args)
     assert evaluate.main() == 0
     report = json.loads(output.read_text())
@@ -130,6 +135,8 @@ def test_cli_passes_mode_and_saves_separate_results(tmp_path, monkeypatch, capsy
     assert report["settings"]["mode"] == mode
     assert captured["score_threshold"] == (0.35 if custom_output else 0.45)
     assert report["settings"]["vector_score_threshold"] == captured["score_threshold"]
+    assert report["settings"]["keyword_weight"] == captured["keyword_weight"] == (2 if custom_output else 1)
+    assert report["settings"]["vector_weight"] == captured["vector_weight"] == (2 if custom_output else 1)
     assert report["index_signature"] == "same-corpus"
     assert report["timing"]["setup_seconds"] >= 0
     assert f"Mode: {mode}" in capsys.readouterr().out
@@ -152,6 +159,21 @@ def test_cli_rejects_invalid_threshold_before_loading(monkeypatch, value):
 @pytest.mark.parametrize("value", ["0", "0.30", "0.35", "0.40", "0.45", "1"])
 def test_threshold_accepts_valid_values(value):
     assert threshold_value(value) == float(value)
+
+
+@pytest.mark.parametrize("option", ["--keyword-weight", "--vector-weight"])
+@pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "invalid"])
+def test_cli_rejects_invalid_fusion_weights_before_loading(monkeypatch, option, value):
+    from market_research import evaluate
+
+    def forbidden(**kwargs):
+        pytest.fail("Invalid weights initialized retrieval")
+
+    monkeypatch.setattr(evaluate, "build_knowledge_retriever", forbidden)
+    monkeypatch.setattr(sys, "argv", ["evaluate", option, value])
+    with pytest.raises(SystemExit) as exc:
+        evaluate.main()
+    assert exc.value.code == 2
 
 
 def test_invalid_expectations_and_duplicate_case_ids_are_rejected():

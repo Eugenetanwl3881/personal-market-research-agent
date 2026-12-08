@@ -24,7 +24,7 @@ from market_research.rag import (
 
 
 @pytest.mark.parametrize("mode,expected", [
-    ("vector", ["vector"]), ("bm25", ["keyword"]), ("hybrid", ["keyword", "vector"]),
+    ("vector", ["vector"]), ("bm25", ["keyword"]), ("hybrid", ["vector", "keyword"]),
 ])
 def test_retrieval_modes_only_call_selected_search_and_keep_filters(monkeypatch, mode, expected):
     from market_research import rag
@@ -90,11 +90,53 @@ def test_bm25_over_current_index_does_not_initialize_embeddings(tmp_path, monkey
 
 
 def test_retrieval_mode_validation_and_default():
-    assert ScoreThresholdRetriever(vector_store=None).mode == "hybrid"
+    default = ScoreThresholdRetriever(vector_store=None)
+    assert default.mode == "hybrid"
+    assert default.keyword_weight == default.vector_weight == 1
+    assert default.score_threshold == 0.45
     with pytest.raises(ValueError, match="mode"):
         build_knowledge_retriever(mode="unknown")
     with pytest.raises(ValidationError):
         ScoreThresholdRetriever(vector_store=None, mode="unknown")
+
+
+@pytest.mark.parametrize("keyword_weight,vector_weight,expected", [
+    (2, 1, ["shared", "keyword", "vector"]),
+    (1, 1, ["shared", "vector", "keyword"]),
+    (1, 2, ["shared", "vector", "keyword"]),
+    (4, 2, ["shared", "keyword", "vector"]),
+])
+def test_fusion_weights_rank_shared_evidence_and_cannot_override_threshold(
+    monkeypatch, keyword_weight, vector_weight, expected,
+):
+    from market_research import rag
+
+    def chunk(name):
+        return Document(id=name, page_content=name, metadata={"source": "example.md"})
+
+    vector, keyword, shared, rejected = [chunk(name) for name in ["vector", "keyword", "shared", "rejected"]]
+
+    class VectorStore:
+        def similarity_search_with_relevance_scores(self, query, **kwargs):
+            return [(vector, 0.9), (shared, 0.8), (rejected, 0.44)]
+
+    monkeypatch.setattr(rag, "_keyword_search", lambda *a: [(keyword, 9), (shared, 3)])
+    retriever = ScoreThresholdRetriever(
+        vector_store=VectorStore(), k=4, keyword_weight=keyword_weight, vector_weight=vector_weight,
+    )
+    result = retriever.invoke("research")
+    assert [doc.id for doc in result] == expected
+    assert result[0].metadata["retrieval_score"] == round((keyword_weight + vector_weight) / 62, 6)
+    assert "keyword_score" in result[0].metadata and "relevance_score" in result[0].metadata
+
+
+@pytest.mark.parametrize("field", ["keyword_weight", "vector_weight"])
+@pytest.mark.parametrize("weight", [0, -1, float("nan"), float("inf")])
+def test_fusion_weights_reject_invalid_configuration(field, weight):
+    with pytest.raises(ValueError, match="Fusion weights"):
+        build_knowledge_retriever(**{field: weight})
+    with pytest.raises(ValidationError):
+        ScoreThresholdRetriever(vector_store=None, **{field: weight})
 
 
 def test_hybrid_recovers_segment_answer_outside_vector_candidates():
@@ -122,7 +164,7 @@ def test_hybrid_recovers_segment_answer_outside_vector_candidates():
 
     retriever = ScoreThresholdRetriever(
         vector_store=VectorStore(), keyword_documents=[certificate, answer],
-        tickers=["AAPL"], k=1,
+        tickers=["AAPL"], k=1, keyword_weight=2,
     )
     result = retriever.invoke(
         "According to Apple's 2025 Form 10-K, what are its reportable segments?"

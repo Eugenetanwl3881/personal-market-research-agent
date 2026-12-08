@@ -5,7 +5,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
-from math import log
+from math import isfinite, log
 from pathlib import Path
 from typing import Any, Literal
 
@@ -39,6 +39,8 @@ DEFAULT_COLLECTION_NAME = "market_research_knowledge"
 DEFAULT_RETRIEVAL_K = 2
 DEFAULT_CANDIDATE_K = 20
 DEFAULT_RELEVANCE_THRESHOLD = 0.45
+DEFAULT_VECTOR_WEIGHT = 1.0
+DEFAULT_KEYWORD_WEIGHT = 1.0
 GENERIC_TICKER_SCOPE = "__generic__"
 RetrievalMode = Literal["vector", "bm25", "hybrid"]
 
@@ -168,6 +170,8 @@ class ScoreThresholdRetriever(BaseRetriever):
     candidate_k: int = DEFAULT_CANDIDATE_K
     keyword_documents: list[Document] = Field(default_factory=list)
     mode: RetrievalMode = "hybrid"
+    vector_weight: float = Field(default=DEFAULT_VECTOR_WEIGHT, gt=0, allow_inf_nan=False)
+    keyword_weight: float = Field(default=DEFAULT_KEYWORD_WEIGHT, gt=0, allow_inf_nan=False)
 
     def _report_scope(self, query: str) -> dict[str, str | int]:
         """Treat an explicit annual report and year as source constraints."""
@@ -252,8 +256,8 @@ class ScoreThresholdRetriever(BaseRetriever):
         """Run selected searches and return at most k chunks with page context.
 
         Reciprocal rank fusion uses positions rather than comparing incompatible
-        BM25 and cosine scores. Keyword ranks have twice the weight to help
-        precise filing terms compete with semantically similar boilerplate.
+        BM25 and cosine scores. Keyword and vector rankings have equal default
+        weight; experiments may override their relative contributions.
         The cosine threshold applies to vector candidates only; keyword search
         can recover passages that vector search did not select.
         Single-search modes preserve that search's order: applying reciprocal
@@ -281,8 +285,8 @@ class ScoreThresholdRetriever(BaseRetriever):
         evidence_scores: dict[str, dict[str, float]] = {}
         for ranking, weight, score_name in (
             ([(doc, score) for doc, score in matches if score >= self.score_threshold],
-             1.0, "relevance_score"),
-            (keyword_matches, 2.0, "keyword_score"),
+             self.vector_weight, "relevance_score"),
+            (keyword_matches, self.keyword_weight, "keyword_score"),
         ):
             for rank, (document, score) in enumerate(ranking, start=1):
                 chunk_id = document.id or _stable_chunk_id(document)
@@ -810,6 +814,8 @@ def build_knowledge_retriever(
     collection_name: str = DEFAULT_COLLECTION_NAME,
     force_rebuild: bool = False,
     mode: RetrievalMode = "hybrid",
+    vector_weight: float = DEFAULT_VECTOR_WEIGHT,
+    keyword_weight: float = DEFAULT_KEYWORD_WEIGHT,
 ):
     """Build or reuse a persistent, relevance-filtered knowledge retriever."""
     if k <= 0:
@@ -820,6 +826,8 @@ def build_knowledge_retriever(
         raise ValueError("candidate_k must be greater than zero.")
     if mode not in {"vector", "bm25", "hybrid"}:
         raise ValueError("mode must be vector, bm25, or hybrid.")
+    if not all(isfinite(weight) and weight > 0 for weight in (vector_weight, keyword_weight)):
+        raise ValueError("Fusion weights must be finite and greater than zero.")
 
     requested_tickers = list(dict.fromkeys(
         ticker.strip().upper()
@@ -840,6 +848,8 @@ def build_knowledge_retriever(
 
     return ScoreThresholdRetriever(
         mode=mode,
+        vector_weight=vector_weight,
+        keyword_weight=keyword_weight,
         vector_store=prepared.vector_store,
         k=k,
         score_threshold=score_threshold,

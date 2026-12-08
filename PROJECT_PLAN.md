@@ -29,6 +29,9 @@
   and retrieval/setup timing; normal research continues to use hybrid.
 - Evaluator vector-threshold override with validation and a saved version-3
   sensitivity experiment; application threshold remains 0.45.
+- Configurable rank-fusion weights and fixed-threshold evaluation; default
+  keyword/vector ratio provisionally defaults to 1/1, with 2/1 preserved as a
+  baseline. Holdout and final-answer validation remain outstanding.
 - Final-answer evaluation runner with six evidence-sufficiency cases, mechanical review signals, and saved answer/evidence review reports.
 - Application-written missing-evidence summaries that bypass the summary model while retaining available market data and streaming.
 - Richer sectioned company and methodology documents with review/version metadata.

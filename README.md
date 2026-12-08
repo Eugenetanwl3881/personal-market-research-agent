@@ -37,7 +37,7 @@ Question → retrieve relevant reference chunks → grounded answer
 
 The knowledge base is stored in `knowledge/` as Markdown with YAML frontmatter and PDFs with YAML sidecars. The retriever uses local embeddings and a persistent Chroma vector store. By default, the index is stored in `.rag_index/`; set `RAG_INDEX_DIR` to use another local directory. Ingestion compares individual chunks with stored records, reuses embeddings for identical text, updates metadata, and deletes obsolete records. A manifest records source/chunk identities, content hashes, and embedding compatibility.
 
-Retrieval combines up to 20 vector candidates with up to 20 BM25 keyword candidates, using reciprocal rank fusion to return at most two passages. Keyword ranks have twice the weight of vector ranks. The cosine threshold of 0.45 applies to vector candidates; keyword matches can recover passages missed by vector search. These scores rank evidence and are not probabilities that an answer is correct. Keyword scoring scans the loaded chunks locally, which suits the current small corpus.
+Retrieval combines up to 20 vector candidates with up to 20 BM25 keyword candidates, using reciprocal rank fusion to return at most two passages. Keyword and vector rankings have equal default weight (1:1), adopted provisionally from development evaluation. The cosine threshold of 0.45 applies to vector candidates; keyword matches can recover passages missed by vector search. These scores rank evidence and are not probabilities that an answer is correct. Keyword scoring scans the loaded chunks locally, which suits the current small corpus.
 
 Both searches filter by ticker, retaining generic untickered documents. An explicit annual-report/10-K reference adds a document-type filter; a single year in that request also filters the integer `fiscal_year` metadata field. `document_version` is a separate revision label, such as `"1"` or `"1.1"`, and is never used as the report year. Within that scope, the search focuses on the topic rather than repeating company and report identifiers. PDF loading strips repeated margin lines. Each selected PDF hit expands to at most three contiguous chunks on the same page, centered on the hit when possible. At a page boundary, the window shifts to use available chunks: two following chunks at the start or two preceding chunks at the end. References display the PDF page number, which can differ from the report's printed page number.
 
@@ -325,6 +325,9 @@ data APIs. Results and retrieved evidence are saved to the Git-ignored
 time, with setup measured separately. Hybrid remains the application's default.
 Use `--threshold 0.40 --output evaluations/results/my_threshold_run.json` to
 experiment with the vector cutoff without changing application defaults.
+Use `--keyword-weight 1 --vector-weight 1` to compare fusion ratios. Defaults
+are keyword/vector 1/1; reports record both weights. Use
+`--keyword-weight 2 --vector-weight 1` to reproduce the previous ratio.
 See [the evaluation guide](evaluations/README.md)
 for metrics and known baseline failures. It checks retrieval directly; it does
 not evaluate request parsing or final-answer quality.

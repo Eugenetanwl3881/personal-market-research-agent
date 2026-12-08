@@ -6,6 +6,7 @@ import json
 import os
 import re
 import unicodedata
+from math import isfinite
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
@@ -22,6 +23,8 @@ from .rag import (
     DEFAULT_PERSIST_DIRECTORY,
     DEFAULT_RETRIEVAL_K,
     DEFAULT_RELEVANCE_THRESHOLD,
+    DEFAULT_KEYWORD_WEIGHT,
+    DEFAULT_VECTOR_WEIGHT,
     ScoreThresholdRetriever,
     build_knowledge_retriever,
 )
@@ -42,6 +45,17 @@ def threshold_value(value: str) -> float:
     if not 0 <= threshold <= 1:
         raise argparse.ArgumentTypeError("threshold must be between 0 and 1")
     return threshold
+
+
+def fusion_weight(value: str) -> float:
+    """Accept positive finite weights; use retrieval modes to disable a search."""
+    try:
+        weight = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("weight must be a positive finite number") from exc
+    if not isfinite(weight) or weight <= 0:
+        raise argparse.ArgumentTypeError("weight must be a positive finite number")
+    return weight
 
 
 class EvaluationModel(BaseModel):
@@ -154,6 +168,9 @@ def evaluate_retrieval(dataset: RetrievalDataset, retriever: ScoreThresholdRetri
             "mode": retriever.mode,
             "k": retriever.k, "candidate_k": retriever.candidate_k,
             "vector_score_threshold": retriever.score_threshold,
+            "vector_weight": retriever.vector_weight,
+            "keyword_weight": retriever.keyword_weight,
+            "rank_fusion_constant": 60,
             "embedding_model": os.getenv("RAG_EMBEDDING_MODEL") or DEFAULT_EMBEDDING_MODEL,
         },
         "timing": {
@@ -201,6 +218,10 @@ def main() -> int:
         default=DEFAULT_RELEVANCE_THRESHOLD,
         help="Minimum vector relevance score; affects vector/hybrid only (default: %(default)s).",
     )
+    parser.add_argument("--keyword-weight", type=fusion_weight, default=DEFAULT_KEYWORD_WEIGHT,
+                        help="BM25 rank-fusion weight (default: %(default)s).")
+    parser.add_argument("--vector-weight", type=fusion_weight, default=DEFAULT_VECTOR_WEIGHT,
+                        help="Vector rank-fusion weight (default: %(default)s).")
     parser.add_argument("--knowledge-dir", type=Path)
     parser.add_argument("--index-dir", type=Path)
     parser.add_argument("--k", type=int, default=DEFAULT_RETRIEVAL_K)
@@ -213,6 +234,7 @@ def main() -> int:
         retriever = build_knowledge_retriever(
             knowledge_dir=args.knowledge_dir, persist_directory=args.index_dir, k=args.k,
             mode=args.mode, score_threshold=args.threshold,
+            keyword_weight=args.keyword_weight, vector_weight=args.vector_weight,
         )
         setup_seconds = perf_counter() - setup_started
         report = evaluate_retrieval(dataset, retriever)
@@ -249,6 +271,7 @@ def main() -> int:
             print(f"  {result['failure_reason']}")
     print(f"\nMode: {args.mode}")
     print(f"Vector threshold: {args.threshold} (not applied to BM25)")
+    print(f"Fusion keyword/vector weights: {args.keyword_weight}/{args.vector_weight}")
     print(f"Passed: {report['metrics']['passed']}/{report['metrics']['total']}")
     for metric in ("source_hit_rate_at_k", "evidence_hit_rate_at_k",
                    "mean_reciprocal_rank", "empty_result_rate_on_unanswerable"):

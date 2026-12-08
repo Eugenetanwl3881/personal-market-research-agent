@@ -101,6 +101,10 @@ steps
 | `answer.py` | Trusted section formatting, quote/news/reference grounding, prompt-injection defense, and narrative streaming. |
 | `cli.py` | User input, graph execution, and terminal output. |
 
+Hybrid retrieval provisionally uses equal keyword/vector weights (1:1), with
+the vector cutoff at 0.45. The earlier 2:1 ratio remains an evaluation baseline.
+Holdout and final-answer validation remain pending before broader claims.
+
 ## Trust model
 
 - Calculations and output structure are deterministic Python code.

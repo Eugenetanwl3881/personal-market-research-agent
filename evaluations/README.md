@@ -4,6 +4,11 @@
 for Apple, Microsoft, and methodology documents. It is outside `knowledge/` so questions and expected
 answers cannot accidentally become retrieval evidence.
 
+Current defaults are hybrid, vector threshold 0.45, and keyword/vector weights
+1/1. Equal weights are a provisional adoption based on the development sweep,
+not independently validated production settings. Earlier sections retain the
+historical 2/1 experiment results; use explicit weights to reproduce them.
+
 ## Run
 
 From the project root:
@@ -604,3 +609,68 @@ the full dataset, preserve all negative cases, and reserve independently written
 holdout questions before selecting new production settings. A reranker may help
 rank retained candidates, but this experiment has not established that it is
 needed. Final-answer sufficiency and citation correctness remain separate checks.
+
+## Fusion-weight experiment at a fixed threshold
+
+This is retrieval hyperparameter tuning through controlled offline evaluation,
+not model fine-tuning: no LLM/embedding-model learned parameters are changed.
+The evaluator now accepts `--keyword-weight` and `--vector-weight` (positive
+finite values). At experiment time defaults remained 2/1. Reports record both weights and the unchanged
+rank constant 60. Use retrieval modes, not zero weights, to disable searches.
+The ratio affects ordering; scaling both weights equally only rescales scores.
+
+The comparison fixes hybrid mode, threshold 0.45, k=2, candidate_k=20 per search,
+dataset version 3, corpus, filters, and PDF context. Only the fusion ratio varies:
+
+```bash
+HF_HUB_OFFLINE=1 python -m market_research.evaluate --mode hybrid --threshold 0.45 --keyword-weight 2 --vector-weight 1 --output evaluations/results/fusion_v3_t045_k2_v1.json
+HF_HUB_OFFLINE=1 python -m market_research.evaluate --mode hybrid --threshold 0.45 --keyword-weight 1 --vector-weight 1 --output evaluations/results/fusion_v3_t045_k1_v1.json
+HF_HUB_OFFLINE=1 python -m market_research.evaluate --mode hybrid --threshold 0.45 --keyword-weight 1 --vector-weight 2 --output evaluations/results/fusion_v3_t045_k1_v2.json
+```
+
+Files use `k` for keyword weight, not final passage count. Commands save reports
+and exit with code 1 because some cases fail.
+
+| Keyword:vector | Passed | Evidence hits | Strict abstentions | Source/page MRR |
+| --- | --- | --- | --- | --- |
+| 2:1 baseline | 17/23 | 12/16 | 5/7 | 0.719 |
+| 1:1 | 18/23 | 13/16 | 5/7 | 0.781 |
+| 1:2 | 18/23 | 13/16 | 5/7 | 0.813 |
+
+Both alternatives recover Microsoft's operating-divisions paraphrase at evidence
+rank 1. The vector-heavy ratio additionally moves the original Microsoft
+reportable-segments evidence from rank 2 to rank 1. No old passing case is lost.
+The other three paraphrases remain below the fixed vector threshold; weights
+cannot restore filtered candidates. The future-price and Apple/Azure strict
+empty-result failures remain. There are no execution errors.
+
+Dataset/index/production-code hashes match across runs. The 2:1 baseline exactly
+preserves the preceding threshold-0.45 run's passages/outcomes. The local summary
+`evaluations/results/fusion_v3_t045_summary.json` records programmatically
+calculated per-case pass/rank deltas. No new document embeddings or paid
+answer-model evaluations were needed. All 197 automated tests pass, including
+shared-candidate accumulation, weight-driven ordering, threshold precedence,
+proportional-weight invariance, CLI forwarding and invalid-weight rejection.
+
+At experiment completion defaults remained hybrid, cutoff 0.45, keyword/vector 2/1. Repeated tuning
+on these known AI-assisted development questions risks overfitting. Review
+independently written holdout questions and final-answer evidence/citations
+before adopting new settings. Any combined threshold/weight experiment should
+preserve these baselines and make its changed settings explicit.
+
+### Provisional adoption of equal weights
+
+After reviewing the comparison, keyword/vector 1/1 is now the default for both
+the research application and evaluator; cutoff 0.45, final k=2, and candidate_k=20
+are unchanged. The decision recovers the Microsoft divisions paraphrase without
+losing an existing pass on this development set. It does not claim general
+accuracy or replace pending human holdout and final-answer/citation review.
+The earlier 2/1 results are preserved. Reproduce that ratio explicitly with
+`--keyword-weight 2 --vector-weight 1`.
+
+The no-weight-override run is saved as
+`evaluations/results/default_equal_weights_v3.json`. It should match the explicit
+1/1 experiment's ordered evidence, outcomes, and metrics: 18/23, 13/16 answerable
+evidence hits, 5/7 strict abstentions, source/page MRR 0.78125. The retrieval-code
+hash changes because the default changed; dataset and corpus signatures remain
+the same. Changing weights requires no index rebuild or document reembedding.
