@@ -44,6 +44,10 @@
 - Reference evidence passed to the answer model with source labels.
 - Graph-step and token-level hybrid streaming in the CLI.
 - Mocked tests for normal and failure scenarios.
+- Standalone stock-quote tool-calling lesson with inspect/direct/model modes,
+  argument validation, matched ToolMessages, error handling, and call budgets.
+- Live configured OpenCode tool-calling smoke test verified; main graph remains
+  explicitly routed, with model-selected news/document tools deferred.
 
 ## Next improvements
 

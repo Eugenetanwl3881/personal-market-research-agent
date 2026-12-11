@@ -100,6 +100,8 @@ steps
 | `evaluate.py` / `evaluate_answers.py` | Vector/BM25/hybrid retrieval evaluation with timing, plus saved final-answer/evidence reports for human review. |
 | `answer.py` | Trusted section formatting, quote/news/reference grounding, prompt-injection defense, and narrative streaming. |
 | `cli.py` | User input, graph execution, and terminal output. |
+| `tools.py` | LangChain wrappers; stock-quote argument schema validates/normalizes inputs before provider access. |
+| `tool_demo.py` | Standalone quote-tool inspection/direct invocation and bounded model-selected tool loop; not wired into the main graph. |
 
 Hybrid retrieval provisionally uses equal keyword/vector weights (1:1), with
 the vector cutoff at 0.45. The earlier 2:1 ratio remains an evaluation baseline.

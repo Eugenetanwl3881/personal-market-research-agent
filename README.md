@@ -127,6 +127,64 @@ python -m market_research.cli "Compare AAPL and MSFT prices."
 
 Running `market-research` with no question starts an interactive prompt.
 
+### Learning model-selected tool calling
+
+The standalone quote-tool demo is separate from the main LangGraph workflow.
+First inspect its name, description, and typed input schema (no network/model):
+
+```bash
+python -m market_research.tool_demo --inspect
+```
+
+Invoke the existing tool yourself (Yahoo Finance request, no LLM):
+
+```bash
+python -m market_research.tool_demo --invoke AAPL
+```
+
+Then let the configured OpenCode model request it:
+
+```bash
+python -m market_research.tool_demo "What is AAPL's latest available closing price?"
+```
+
+`bind_tools([stock_quote])` exposes only the quote tool. The model returns
+`AIMessage.tool_calls`; Python checks the allowed name and validates arguments,
+invokes the tool, and appends a `ToolMessage` whose `tool_call_id` matches the
+request. The next model turn receives both the request and result and can finish.
+The CLI prints `model_request`, `tool_call`, and `tool_result` events, followed
+by an answer. These are execution traces, not hidden model reasoning. No forced
+tool choice or structured-output response format is used in this example.
+
+The default budget is three requested tool calls (including rejected/failed
+ones), with at most four model turns. Use `--max-tool-calls 1` through `5` to
+change it. The budget does not impose a network timeout. Unknown tools and bad
+arguments return error messages to the model; malformed tool-call IDs/JSON and
+budget exhaustion stop the demo. No-request and all-failed runs exit with an
+error instead of presenting an unverified quote answer. The ticker schema
+normalizes case/whitespace, permits stock symbols such as `BRK-B`, rejects
+unexpected fields, and validates syntax; it does not establish that a ticker
+exists. Provider data errors remain possible.
+
+This is a learning example, with prompt instructions to use only quote evidence;
+it is not the main CLI's guardrail/answer-format pipeline. The narrative is not
+deterministically checked against every quote field. The main graph continues
+to route directly to Python functions. News and document tools are not exposed
+in this demo yet. It uses existing OpenCode configuration and may incur model
+usage; `--inspect` and mocked tests require no API calls.
+
+```bash
+python -m pytest -q tests/test_tool_demo.py
+```
+
+Live smoke verification succeeded with the configured OpenCode model: it
+requested `stock_quote` for AAPL, received a Yahoo Finance result, then returned
+an answer identifying the source/trading date and latest-close limitation.
+This confirms the current configured model/endpoint path, not all Go models.
+All 221 automated tests pass, including 24 tests for the tool demo.
+
+### Prepare reference knowledge
+
 Prepare the local RAG index explicitly with:
 
 ```bash
