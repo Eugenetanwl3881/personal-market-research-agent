@@ -44,10 +44,12 @@
 - Reference evidence passed to the answer model with source labels.
 - Graph-step and token-level hybrid streaming in the CLI.
 - Mocked tests for normal and failure scenarios.
-- Standalone stock-quote tool-calling lesson with inspect/direct/model modes,
-  argument validation, matched ToolMessages, error handling, and call budgets.
+- Standalone quote/news tool-calling lesson with inspect/direct/model modes,
+  validated arguments, bounded news evidence, matched ToolMessages, partial
+  failure/no-results handling, explicit dispatch registry, and call budgets.
 - Live configured OpenCode tool-calling smoke test verified; main graph remains
-  explicitly routed, with model-selected news/document tools deferred.
+  explicitly routed. Model-selected news is available in the demo; document
+  tools and production graph integration remain deferred.
 
 ## Next improvements
 
@@ -58,7 +60,11 @@
 5. Add optional Hugging Face authentication (`HF_TOKEN`) for higher rate limits
    and more reliable embedding-model downloads.
 6. Add test coverage for CLI presentation and live-stream event ordering.
-7. Add an optional web/API interface after the command-line workflow is stable.
+7. Add an optional FastAPI interface after the command-line workflow is stable,
+   explicitly as a hands-on learning exercise. Reuse the existing research
+   workflow and learn request/response models with Pydantic, endpoint routing,
+   dependency injection, error handling, and SSE streaming for progress and
+   answer events. This is planned work; FastAPI is not currently implemented.
 
 ## Deferred capabilities
 

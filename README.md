@@ -129,29 +129,36 @@ Running `market-research` with no question starts an interactive prompt.
 
 ### Learning model-selected tool calling
 
-The standalone quote-tool demo is separate from the main LangGraph workflow.
-First inspect its name, description, and typed input schema (no network/model):
+The standalone quote/news tool demo is separate from the main LangGraph workflow.
+First inspect both names, descriptions, and typed input schemas (no network/model):
 
 ```bash
 python -m market_research.tool_demo --inspect
 ```
 
-Invoke the existing tool yourself (Yahoo Finance request, no LLM):
+Invoke the tools yourself (Yahoo Finance or Tavily requests, no LLM):
 
 ```bash
 python -m market_research.tool_demo --invoke AAPL
+python -m market_research.tool_demo --news "Apple earnings"
 ```
 
 Then let the configured OpenCode model request it:
 
 ```bash
 python -m market_research.tool_demo "What is AAPL's latest available closing price?"
+python -m market_research.tool_demo "What recent market news is there about Apple?"
+python -m market_research.tool_demo "What is AAPL's latest closing price, and what recent news is there about Apple?"
 ```
 
-`bind_tools([stock_quote])` exposes only the quote tool. The model returns
-`AIMessage.tool_calls`; Python checks the allowed name and validates arguments,
-invokes the tool, and appends a `ToolMessage` whose `tool_call_id` matches the
-request. The next model turn receives both the request and result and can finish.
+`DEMO_TOOLS` maps the allowed names `stock_quote` and `market_news` to tools.
+`bind_tools(list(DEMO_TOOLS.values()))` exposes both schemas. The model returns
+`AIMessage.tool_calls`; Python selects a tool from the explicit registry,
+validates its arguments, invokes it, and appends a `ToolMessage` whose
+`tool_call_id` matches the request. Both tools may be requested in one model
+response or over multiple turns; execution is sequential. A subsequent model
+turn receives the requests and results and can finish. `run_tool_demo()` is the
+runner; the earlier `run_quote_demo` name remains a compatibility alias.
 The CLI prints `model_request`, `tool_call`, and `tool_result` events, followed
 by an answer. These are execution traces, not hidden model reasoning. No forced
 tool choice or structured-output response format is used in this example.
@@ -161,16 +168,33 @@ ones), with at most four model turns. Use `--max-tool-calls 1` through `5` to
 change it. The budget does not impose a network timeout. Unknown tools and bad
 arguments return error messages to the model; malformed tool-call IDs/JSON and
 budget exhaustion stop the demo. No-request and all-failed runs exit with an
-error instead of presenting an unverified quote answer. The ticker schema
+error instead of presenting an answer without any successful data lookup. A
+valid quote or news result survives failure of the other tool, with explicit
+tool-error limitations appended. An empty news list is a successful search
+labelled `news_status: no_results`, not an API error. If no evidence was found,
+the application supplies a no-news explanation instead of the model's narrative.
+The ticker schema
 normalizes case/whitespace, permits stock symbols such as `BRK-B`, rejects
 unexpected fields, and validates syntax; it does not establish that a ticker
-exists. Provider data errors remain possible.
+exists. The news query is normalized, limited to 500 characters, and rejects
+unexpected fields. Provider data errors remain possible.
 
-This is a learning example, with prompt instructions to use only quote evidence;
+The news tool returns at most five articles with title, publisher, publication
+timestamp, HTTP(S) URL, and a plain-text excerpt capped at 1,200 characters.
+Additional raw article fields are dropped. Formatting removes HTML tags but
+does not detect or guarantee protection against prompt injection. The prompt
+explicitly treats all article fields as untrusted data, requires source links
+for news, and distinguishes reported facts, opinions and predictions. The
+allowlist exposes no shell or URL-fetch tool. The shared underlying data functions
+and the main graph's news path retain their existing behavior.
+
+This is a learning example, with prompt instructions to use only tool evidence;
 it is not the main CLI's guardrail/answer-format pipeline. The narrative is not
 deterministically checked against every quote field. The main graph continues
-to route directly to Python functions. News and document tools are not exposed
-in this demo yet. It uses existing OpenCode configuration and may incur model
+to route directly to Python functions. The prompt guides quote/news selection;
+there is no separate parser enforcing that every requested data type was fetched.
+Document retrieval and calculation tools are not exposed in this demo. It uses
+existing OpenCode and Tavily configuration and may incur model/search
 usage; `--inspect` and mocked tests require no API calls.
 
 ```bash
@@ -181,7 +205,16 @@ Live smoke verification succeeded with the configured OpenCode model: it
 requested `stock_quote` for AAPL, received a Yahoo Finance result, then returned
 an answer identifying the source/trading date and latest-close limitation.
 This confirms the current configured model/endpoint path, not all Go models.
-All 221 automated tests pass, including 24 tests for the tool demo.
+The original single-tool milestone passed 221 tests. The current demo tests also
+cover news-only and combined requests, sequential/batched messages, bounded
+evidence, no results, partial failures and mixed-tool call budgets. Mocks test
+execution/protocol behavior; actual model tool selection is checked separately
+with live smoke requests, not inferred from mocked tool requests.
+The latest run passed all 240 tests, including 43 demo tests. All three live
+quote-only/news-only/combined selection checks passed with successful provider
+results. The combined request produced both tool calls in one model response.
+Local smoke results are saved in `evaluations/results/tool_selection_smoke.json`;
+these three cases are not a general tool-selection benchmark.
 
 ### Prepare reference knowledge
 
