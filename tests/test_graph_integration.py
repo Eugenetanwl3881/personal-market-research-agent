@@ -1,10 +1,28 @@
 import market_research.graph as graph_module
+import market_research.tools as tools_module
+from langchain_core.messages import AIMessage
 from langchain_core.documents import Document
 
 
 def configure_graph_dependencies(monkeypatch, parsed_request, answer="Mock final answer"):
     """Replace external dependencies while preserving the real graph and routing."""
-    monkeypatch.setattr(graph_module, "create_model", lambda: object())
+    class ToolModel:
+        def bind_tools(self, tools):
+            return self
+
+        def invoke(self, messages):
+            calls = []
+            if parsed_request.get("needs_quote"):
+                for ticker in parsed_request["ticker"]:
+                    calls.append({"name": "stock_quote", "args": {"ticker": ticker},
+                                  "id": f"quote-{ticker}", "type": "tool_call"})
+            if parsed_request.get("needs_news"):
+                calls.append({"name": "market_news",
+                              "args": {"query": " ".join(parsed_request["ticker"]) + " latest market news"},
+                              "id": "news-1", "type": "tool_call"})
+            return AIMessage(content="", tool_calls=calls)
+
+    monkeypatch.setattr(graph_module, "create_model", lambda: ToolModel())
     monkeypatch.setattr(
         graph_module,
         "parse_market_request",
@@ -38,8 +56,8 @@ def test_valid_quote_news_and_calculation(monkeypatch):
         "needs_quote": True,
         "needs_news": True,
     })
-    monkeypatch.setattr(graph_module, "get_stock_quote", quote)
-    monkeypatch.setattr(graph_module, "search_market_news", lambda query: [{"title": "News"}])
+    monkeypatch.setattr(tools_module, "get_stock_quote", quote)
+    monkeypatch.setattr(tools_module, "search_market_news", lambda query: [{"title": "News"}])
 
     result = graph_module.build_graph().invoke({"question": "AAPL with 15 shares and news"})
 
@@ -57,8 +75,8 @@ def test_valid_quote_with_no_news_still_returns_calculation(monkeypatch):
         "needs_quote": True,
         "needs_news": True,
     })
-    monkeypatch.setattr(graph_module, "get_stock_quote", quote)
-    monkeypatch.setattr(graph_module, "search_market_news", lambda query: [])
+    monkeypatch.setattr(tools_module, "get_stock_quote", quote)
+    monkeypatch.setattr(tools_module, "search_market_news", lambda query: [])
 
     result = graph_module.build_graph().invoke({"question": "AAPL with 15 shares and news"})
 
@@ -77,7 +95,7 @@ def test_invalid_ticker_returns_partial_answer(monkeypatch):
         "needs_news": False,
     })
     monkeypatch.setattr(
-        graph_module,
+        tools_module,
         "get_stock_quote",
         lambda ticker: (_ for _ in ()).throw(ValueError("No quote data found.")),
     )
@@ -99,7 +117,7 @@ def test_quote_api_failure_returns_partial_answer(monkeypatch):
         "needs_news": False,
     })
     monkeypatch.setattr(
-        graph_module,
+        tools_module,
         "get_stock_quote",
         lambda ticker: (_ for _ in ()).throw(RuntimeError("Quote service unavailable.")),
     )
@@ -118,9 +136,9 @@ def test_news_api_failure_preserves_quote_and_calculation(monkeypatch):
         "needs_quote": True,
         "needs_news": True,
     })
-    monkeypatch.setattr(graph_module, "get_stock_quote", quote)
+    monkeypatch.setattr(tools_module, "get_stock_quote", quote)
     monkeypatch.setattr(
-        graph_module,
+        tools_module,
         "search_market_news",
         lambda query: (_ for _ in ()).throw(RuntimeError("Tavily unavailable.")),
     )
@@ -141,7 +159,7 @@ def test_missing_share_quantity_skips_calculation(monkeypatch):
         "needs_quote": True,
         "needs_news": False,
     })
-    monkeypatch.setattr(graph_module, "get_stock_quote", quote)
+    monkeypatch.setattr(tools_module, "get_stock_quote", quote)
 
     result = graph_module.build_graph().invoke({"question": "What is AAPL?"})
 
@@ -157,7 +175,7 @@ def test_multiple_tickers_return_multiple_quotes(monkeypatch):
         "needs_quote": True,
         "needs_news": False,
     })
-    monkeypatch.setattr(graph_module, "get_stock_quote", quote)
+    monkeypatch.setattr(tools_module, "get_stock_quote", quote)
 
     result = graph_module.build_graph().invoke({"question": "Compare AAPL and MSFT prices."})
 
@@ -173,7 +191,7 @@ def test_reference_context_is_retrieved_before_answer(monkeypatch):
         "needs_news": False,
         "needs_context": True,
     })
-    monkeypatch.setattr(graph_module, "get_stock_quote", quote)
+    monkeypatch.setattr(tools_module, "get_stock_quote", quote)
     retrieval_options = {}
 
     def fake_search_knowledge(question, **options):
@@ -233,7 +251,7 @@ def test_reference_context_failure_preserves_quote(monkeypatch):
         "needs_news": False,
         "needs_context": True,
     })
-    monkeypatch.setattr(graph_module, "get_stock_quote", quote)
+    monkeypatch.setattr(tools_module, "get_stock_quote", quote)
     monkeypatch.setattr(
         graph_module,
         "search_knowledge",
@@ -293,7 +311,7 @@ def test_final_model_failure_uses_deterministic_fallback(monkeypatch):
         "needs_quote": True,
         "needs_news": False,
     })
-    monkeypatch.setattr(graph_module, "get_stock_quote", quote)
+    monkeypatch.setattr(tools_module, "get_stock_quote", quote)
     monkeypatch.setattr(
         graph_module,
         "write_market_answer",
@@ -304,3 +322,72 @@ def test_final_model_failure_uses_deterministic_fallback(monkeypatch):
 
     assert "Model unavailable." in result["errors"][-1]
     assert "Latest available close for AAPL" in result["final_answer"]
+
+
+def test_main_graph_selects_tools_over_multiple_turns_and_streams_events(monkeypatch):
+    configure_graph_dependencies(monkeypatch, {
+        "intent": "quote_and_cost", "ticker": ["AAPL"], "shares": 2,
+        "needs_quote": True, "needs_news": True,
+    })
+    responses = iter([
+        AIMessage(content="", tool_calls=[{"name": "stock_quote", "args": {"ticker": "AAPL"}, "id": "q1"}]),
+        AIMessage(content="", tool_calls=[{"name": "market_news", "args": {"query": "Apple"}, "id": "n1"}]),
+    ])
+    turns = []
+
+    class Model:
+        def bind_tools(self, tools):
+            turns.append([tool.name for tool in tools])
+            return self
+
+        def invoke(self, messages):
+            return next(responses)
+
+    monkeypatch.setattr(graph_module, "create_model", Model)
+    monkeypatch.setattr(tools_module, "get_stock_quote", quote)
+    monkeypatch.setattr(tools_module, "search_market_news", lambda query: [{"title": "News", "content": "Evidence"}])
+    updates = list(graph_module.build_graph().stream(
+        {"question": "What do 2 shares of AAPL cost and what is its recent news?"},
+        stream_mode=["updates", "custom"],
+    ))
+    events = [payload for mode, payload in updates if mode == "custom"]
+    assert [(e["type"], e["name"]) for e in events] == [
+        ("tool_call", "stock_quote"), ("tool_result", "stock_quote"),
+        ("tool_call", "market_news"), ("tool_result", "market_news"),
+    ]
+    state = {}
+    for mode, payload in updates:
+        if mode == "updates":
+            for update in payload.values():
+                state.update(update)
+    assert turns == [["stock_quote", "market_news"], ["market_news"]]
+    assert state["steps"].count("select_tools completed") == 2
+    assert "$200.00" in state["calculation"]
+    assert state["final_answer"] == "Mock final answer"
+
+
+def test_failed_quote_does_not_prevent_requested_news(monkeypatch):
+    configure_graph_dependencies(monkeypatch, {
+        "intent": "quote_and_cost", "ticker": ["AAPL"], "shares": 2,
+        "needs_quote": True, "needs_news": True,
+    })
+    monkeypatch.setattr(tools_module, "get_stock_quote", lambda ticker: (_ for _ in ()).throw(RuntimeError("Quote down")))
+    monkeypatch.setattr(tools_module, "search_market_news", lambda query: [{"title": "News", "content": "Evidence"}])
+    result = graph_module.build_graph().invoke({"question": "AAPL price and recent news?"})
+    assert result["quote"] == {} and result["news_status"] == "ok"
+    assert "Quote down" in result["errors"][0]
+    assert "calculate_cost completed" not in result["steps"]
+    assert result["final_answer"] == "Mock final answer"
+
+
+def test_tool_selection_failure_returns_partial_answer_without_external_data(monkeypatch):
+    configure_graph_dependencies(monkeypatch, {
+        "intent": "quote", "ticker": ["AAPL"], "shares": None,
+        "needs_quote": True, "needs_news": False,
+    })
+    monkeypatch.setattr(graph_module, "create_model", lambda: object())
+    monkeypatch.setattr(tools_module, "get_stock_quote", lambda ticker: (_ for _ in ()).throw(AssertionError("Must not fetch")))
+    result = graph_module.build_graph().invoke({"question": "What is the price of AAPL?"})
+    assert result["tool_halted"]
+    assert result["steps"][-1] == "write_partial_answer completed"
+    assert "Could not select market tools" in result["final_answer"]

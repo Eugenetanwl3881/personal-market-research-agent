@@ -47,9 +47,11 @@
 - Standalone quote/news tool-calling lesson with inspect/direct/model modes,
   validated arguments, bounded news evidence, matched ToolMessages, partial
   failure/no-results handling, explicit dispatch registry, and call budgets.
-- Live configured OpenCode tool-calling smoke test verified; main graph remains
-  explicitly routed. Model-selected news is available in the demo; document
-  tools and production graph integration remain deferred.
+- Main LangGraph quote/news tool selection and execution, scoped to parsed
+  requests with bounded rounds/calls, partial-data preservation, and live CLI traces.
+- Live main-CLI tool selection, calculation, and answer streaming verified with
+  the configured model and real providers. RAG/calculations remain explicit nodes;
+  document tool selection is deferred.
 
 ## Next improvements
 

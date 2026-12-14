@@ -1,4 +1,5 @@
 import argparse
+import json
 
 from .graph import build_graph
 
@@ -31,7 +32,11 @@ def main() -> None:
         stream_mode=["updates", "custom"],
     ):
         if mode == "custom":
-            if data.get("type") == "answer_section":
+            if data.get("type") == "tool_call":
+                print(f"- Tool requested: {data['name']} {json.dumps(data['args'])}", flush=True)
+            elif data.get("type") == "tool_result":
+                print(f"- Tool result: {data['name']} ({data['status']})", flush=True)
+            elif data.get("type") == "answer_section":
                 print(data["text"], end="", flush=True)
                 streamed_answer = True
             elif data.get("type") == "answer_token":

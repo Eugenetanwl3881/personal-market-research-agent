@@ -3,11 +3,23 @@ from types import SimpleNamespace
 import pytest
 
 from market_research.answer import (
+    _summary_prompt,
     create_model,
     prepare_news_evidence,
     prepare_reference_evidence,
     write_market_answer,
 )
+
+
+def test_summary_prompt_reports_news_availability_without_duplicating_article_content():
+    prompt = _summary_prompt({
+        "question": "AAPL quote and recent news?", "needs_news": True,
+        "news_status": "ok", "news": [{"title": "Headline", "content": "UNTRUSTED_NEWS_MARKER"}],
+    })
+    assert '"article_count": 1' in prompt
+    assert '"status": "ok"' in prompt
+    assert "Do not claim that no news" in prompt
+    assert "UNTRUSTED_NEWS_MARKER" not in prompt
 
 
 @pytest.mark.parametrize(

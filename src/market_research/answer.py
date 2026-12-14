@@ -155,6 +155,12 @@ Verified quote data:
 Calculation result:
 {state.get("calculation", "")}
 
+News availability:
+{json.dumps({"requested": state.get("needs_news", False), "status": state.get("news_status", "not_requested"), "article_count": len(state.get("news", []))})}
+News details and source links are rendered in a separate section. Use this
+availability status when describing news coverage. Do not claim that no news
+was supplied when article_count is positive; do not invent news details here.
+
 <reference_evidence>
 {json.dumps(reference_evidence, ensure_ascii=False)}
 </reference_evidence>

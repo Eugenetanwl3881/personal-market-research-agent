@@ -37,29 +37,30 @@ flowchart TD
     START([START]) --> S[scope_check]
     S -->|refused| END1([END])
     S -->|accepted| P[parse_request]
-
-    P -->|parse failure / missing ticker for quote or news| PA[write_partial_answer]
-    P -->|needs quote| Q[fetch_quote]
-    P -->|news only| N[fetch_news]
-    P -->|no data retrieval| A[write_answer]
-
-    Q -->|no valid quote| PA
-    Q -->|needs news| N
-    Q -->|shares supplied| C[calculate_cost]
-    Q -->|otherwise| A
-
-    N -->|shares supplied| C
-    N -->|needs context| R[retrieve_context]
-    N -->|otherwise| A
-    C -->|needs context| R
+    P -->|parse failure| PA[write_partial_answer]
+    P -->|quote or news needed| T[select_tools]
+    P -->|context only| R[retrieve_context]
+    P -->|no retrieval| A[write_answer]
+    T -->|valid calls| X[execute_tools]
+    T -->|model failure or budget limit| N{Next required step}
+    X -->|tasks still pending| T
+    X -->|all data requests attempted| N
+    N -->|quotes and shares| C[calculate_cost]
+    N -->|context needed| R
+    N -->|available data or empty news results| A
+    N -->|no usable data| PA
+    C -->|context needed| R
     C -->|otherwise| A
-    Q -->|needs context| R
     R --> A
     PA --> END2([END])
     A --> END3([END])
 ```
 
-Nodes perform work; conditional edges determine which node runs next. The parser controls whether price retrieval, news retrieval, and share-cost calculation are needed.
+Nodes perform work; conditional edges determine which node runs next. The parser
+defines required quote/news/context tasks. The configured model selects market
+tools in `select_tools`; Python validates and executes them in `execute_tools`.
+After requested data tasks have been attempted, deterministic routing continues
+to calculations, RAG, and the existing formatted/streamed answer.
 
 ## State
 
@@ -80,7 +81,21 @@ calculation
 errors
 final_answer
 steps
+tool_messages
+tool_rounds
+tool_call_count
+tool_halted
+quote_attempted
+news_attempted
 ```
+
+Tool messages/counters are bounded, per-request workflow state, not conversation
+memory or a persisted database. At most three selection turns and eight calls
+are allowed. Only pending tool types are bound; execution checks the allowlist,
+parsed ticker scope, schema, duplicate attempts, and quote data. Provider failures
+are terminal per task for this run, while invalid arguments can be corrected.
+No tool-generated prose is treated as verified quote data. News queries remain
+model-composed within the requested news task and need normal relevance review.
 
 `quote` holds one structured quote per ticker. Each quote includes price, currency, price type, trading date, retrieval time, freshness status, and source. `news` contains structured article fields: title, publisher, publication timestamp, URL, and content excerpt. Knowledge documents declare validated YAML frontmatter or sidecar metadata such as ticker, company, document type, source URL, source name, review date, and document version. Annual reports require an integer `fiscal_year`; `document_version` is an independent revision label. RAG combines vector and BM25 keyword rankings and returns at most two passages. The cosine threshold applies to vector candidates; keyword evidence can recover passages missed by vector search. Both paths apply ticker and explicit annual-report/fiscal-year filters. PDF hits include up to three contiguous chunks from the same page, shifting the window toward available neighbors at page boundaries. Page numbers are retained in evidence and shown in references.
 
@@ -93,6 +108,7 @@ steps
 | `data.py` | Quote/news retrieval, timestamps, freshness, and source normalization. |
 | `calculations.py` | Exact share-cost arithmetic and input validation. |
 | `graph.py` | Nodes, state updates, conditional routing, RAG retrieval, and partial-answer fallbacks. |
+| `agent_tools.py` | Production quote/news tool selection, argument/scope/result validation, bounded message history, execution, and completion routing. |
 | `rag.py` | Markdown/PDF loading, validated metadata, unchanged-source skipping, metadata-only refresh, chunking, local embeddings, and hybrid retrieval. |
 | `indexing.py` | Document/chunk identity, file fingerprints, cached chunk validation/restoration, exact-text vector reuse, incremental Chroma writes, and manifest persistence. |
 | `ingest.py` | Explicit knowledge-index preparation and incremental change reporting. |
@@ -119,8 +135,8 @@ Holdout and final-answer validation remain pending before broader claims.
 The CLI receives two kinds of LangGraph events:
 
 ```text
-Graph state updates → “fetch_quote completed”
-Custom events       → answer headings and model text as it arrives
+Graph state updates → “select_tools completed” / “execute_tools completed”
+Custom events       → tool requests/results, answer headings, and model text
 ```
 
 `answer.py` sends text chunks through LangGraph's stream writer. The CLI prints each chunk immediately and the full assembled result remains available as `final_answer` in graph state.

@@ -1,4 +1,5 @@
 from typing import Any, TypedDict
+from langchain_core.messages import BaseMessage
 
 
 class MarketResearchState(TypedDict, total=False):
@@ -18,3 +19,9 @@ class MarketResearchState(TypedDict, total=False):
     errors: list[str]
     final_answer: str
     steps: list[str]
+    tool_messages: list[BaseMessage]
+    tool_rounds: int
+    tool_call_count: int
+    tool_halted: bool
+    quote_attempted: list[str]
+    news_attempted: bool

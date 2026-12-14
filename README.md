@@ -22,12 +22,15 @@ CLI question
   ↓
 LangGraph workflow
   ↓
-scope check → structured parsing → quote/news retrieval → calculation → answer
+scope check → structured parsing → model-selected quote/news tools → calculation/RAG → answer
   ↓
 terminal progress updates + streamed answer text
 ```
 
-The graph coordinates the work. External retrieval, RAG retrieval, and arithmetic remain ordinary Python functions, independent of the language model.
+The graph coordinates the work. The configured model selects quote/news tools
+inside the parsed request scope; Python validates and executes those calls.
+External retrieval, RAG retrieval, and arithmetic remain ordinary Python functions.
+RAG and calculation steps are explicitly routed rather than model-selected tools.
 
 The current RAG path is a predictable two-step flow:
 
@@ -60,20 +63,21 @@ flowchart TD
     START([START]) --> S[scope_check]
     S -->|refused| END1([END])
     S -->|accepted| P[parse_request]
-
-    P -->|parse failure or missing ticker for quote/news| PA[write_partial_answer]
-    P -->|quote needed| Q[fetch_quote]
-    P -->|news only| N[fetch_news]
-    P -->|no retrieval needed| A[write_answer]
-
-    Q -->|no valid quote| PA
-    Q -->|news requested| N
-    Q -->|shares supplied| C[calculate_cost]
-    Q -->|otherwise| A
-
-    N -->|shares supplied| C
-    N -->|otherwise| A
-    C --> A
+    P -->|parse failure| PA[write_partial_answer]
+    P -->|quote or news needed| T[select_tools]
+    P -->|context only| R[retrieve_context]
+    P -->|no retrieval| A[write_answer]
+    T -->|valid calls| X[execute_tools]
+    T -->|model failure or budget limit| N{Next required step}
+    X -->|tasks still pending| T
+    X -->|all data requests attempted| N
+    N -->|quotes and shares| C[calculate_cost]
+    N -->|context needed| R
+    N -->|available data or empty news results| A
+    N -->|no usable data| PA
+    C -->|context needed| R
+    C -->|otherwise| A
+    R --> A
     PA --> END2([END])
     A --> END3([END])
 ```
@@ -126,6 +130,38 @@ python -m market_research.cli "Compare AAPL and MSFT prices."
 ```
 
 Running `market-research` with no question starts an interactive prompt.
+
+The main command now uses native tool calling. After scope checking and structured
+parsing, `select_tools` asks the configured model for quote/news calls, and
+`execute_tools` writes real results into graph state. The CLI shows requested
+tool names/arguments and success/error events, then streams the existing answer.
+When tasks remain, the graph returns to `select_tools` with matched ToolMessages.
+Once all requests have been attempted, Python proceeds to calculation, document
+retrieval, and answer generation without asking the selector to compose an answer.
+
+Only pending tool types are exposed. Quotes are limited to parsed tickers; unknown
+tools, malformed arguments, and duplicate requests are rejected. One run allows
+at most three selection-model turns and eight requested calls (including rejected
+calls). Provider failures are terminal for that task in the current run; invalid
+arguments may be corrected while budget remains. Missing tasks are explicitly
+reported if selection fails or reaches a limit. This bounds application tool
+requests, not HTTP retries, total tokens, or network latency. Large ticker lists
+can exceed the budget and receive a partial answer.
+
+Available news survives quote failure, and available quotes/calculations survive
+news or selector failure. News-only empty results are distinguished from errors.
+Quote data is checked for matching ticker and a positive finite price before
+being accepted. Tool-news excerpts are mapped back to the existing answer state's
+`content` field. RAG-only requests bypass tool selection. The summary receives news
+availability/count separately, while article excerpts stay in the news prompt.
+Normal research usually adds one tool-selection model call, or more when the
+model requests tools across turns. Provider configuration and billing are unchanged.
+The live main-CLI check exercised quote/news selection, share-cost calculation,
+and answer streaming. A follow-up graph check used both tools in one selection
+turn, with valid quote/news state, calculation, and no graph errors. Results are
+saved locally in `evaluations/results/main_graph_tools_smoke.json`. All 261 tests
+pass. These smoke checks establish integration, not universal tool-selection
+or answer accuracy.
 
 ### Learning model-selected tool calling
 
@@ -186,12 +222,14 @@ does not detect or guarantee protection against prompt injection. The prompt
 explicitly treats all article fields as untrusted data, requires source links
 for news, and distinguishes reported facts, opinions and predictions. The
 allowlist exposes no shell or URL-fetch tool. The shared underlying data functions
-and the main graph's news path retain their existing behavior.
+retain their existing behavior; the main graph now uses the same bounded news
+tool and maps excerpts to answer state.
 
 This is a learning example, with prompt instructions to use only tool evidence;
 it is not the main CLI's guardrail/answer-format pipeline. The narrative is not
-deterministically checked against every quote field. The main graph continues
-to route directly to Python functions. The prompt guides quote/news selection;
+deterministically checked against every quote field. The main graph now has its
+own scoped/bounded tool nodes around the existing answer pipeline. In the demo,
+the prompt guides quote/news selection;
 there is no separate parser enforcing that every requested data type was fetched.
 Document retrieval and calculation tools are not exposed in this demo. It uses
 existing OpenCode and Tavily configuration and may incur model/search
