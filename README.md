@@ -91,7 +91,7 @@ flowchart TD
 - `pypdf` for page-level PDF text extraction
 - `sentence-transformers` for local document embeddings
 - `PyYAML` for knowledge-document frontmatter
-- An OpenAI-compatible model endpoint (currently configured for OpenCode Go)
+- A configurable OpenAI-compatible chat endpoint: Groq or OpenCode Go
 - `yfinance`
 - Tavily
 - `python-dotenv`
@@ -110,12 +110,63 @@ Create a `.env` file in the project root. Never commit this file.
 
 ```dotenv
 TAVILY_API_KEY=your_tavily_key
+LLM_PROVIDER=groq
+GROQ_API_KEY=your_groq_key
+GROQ_MODEL=openai/gpt-oss-20b
+GROQ_MAX_TOKENS=2048
+```
+
+Create a key in the [Groq console](https://console.groq.com/keys). The app uses
+Groq's [OpenAI-compatible endpoint](https://console.groq.com/docs/openai) through
+the existing `langchain-openai` dependency; no additional package is needed.
+Edit your existing `.env` rather than replacing keys you already have. See
+`.env.example` for the complete configuration template.
+
+`LLM_PROVIDER` selects credentials for every model step: structured request
+parsing, quote/news tool selection, and streamed answer generation. Groq uses
+`https://api.groq.com/openai/v1` and does not receive OpenCode session headers.
+The parser continues using JSON mode with typed validation; tool calling and
+answer streaming happen in separate requests. Provider compatibility still
+requires a live check with your chosen model.
+
+`GROQ_MAX_TOKENS` limits output per request, including reasoning tokens for
+models that use them. It does not limit input tokens or total workflow usage.
+Increase it if responses are truncated, subject to your account's limits.
+One research question makes several API calls; free-tier rate limits can cause
+HTTP 429 errors. Check your [account limits](https://console.groq.com/settings/limits).
+The application does not automatically switch providers after an error.
+
+To use your existing OpenCode setup instead:
+
+```dotenv
+LLM_PROVIDER=opencode
 OPENCODE_API_KEY=your_opencode_key
 OPENCODE_BASE_URL=https://opencode.ai/zen/go/v1
 OPENCODE_MODEL=deepseek-v4-flash
 ```
 
-The model endpoint and model name are configurable so the application can later use another compatible provider without changing workflow code.
+If `LLM_PROVIDER` is absent, the app defaults to OpenCode for backwards
+compatibility. Both providers have configurable model names. OpenCode also
+retains its existing base-URL and session-header settings.
+
+After saving your Groq key, test the connection from the project root with your
+virtual environment active (this makes one real API request):
+
+```bash
+python -c 'from market_research.answer import create_model; print(create_model().invoke("Reply with exactly: Groq connection works.").content)'
+```
+
+Then test parsing, quote-tool selection, calculation, and streamed output:
+
+```bash
+market-research "How much would 2 shares of AAPL cost?"
+```
+
+Finally try news as well (requires your existing Tavily key):
+
+```bash
+market-research "What is the latest available AAPL price and recent news?"
+```
 
 ## Usage
 
@@ -155,7 +206,7 @@ being accepted. Tool-news excerpts are mapped back to the existing answer state'
 `content` field. RAG-only requests bypass tool selection. The summary receives news
 availability/count separately, while article excerpts stay in the news prompt.
 Normal research usually adds one tool-selection model call, or more when the
-model requests tools across turns. Provider configuration and billing are unchanged.
+model requests tools across turns. Provider billing and quotas apply separately.
 The live main-CLI check exercised quote/news selection, share-cost calculation,
 and answer streaming. A follow-up graph check used both tools in one selection
 turn, with valid quote/news state, calculation, and no graph errors. Results are

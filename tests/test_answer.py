@@ -1,5 +1,7 @@
 from types import SimpleNamespace
+import json
 
+import httpx
 import pytest
 
 from market_research.answer import (
@@ -96,6 +98,7 @@ def test_create_model_sends_opencode_session_header(monkeypatch):
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
+    monkeypatch.setenv("LLM_PROVIDER", "opencode")
     monkeypatch.setenv("OPENCODE_API_KEY", "test-key")
     monkeypatch.setenv("OPENCODE_SESSION", "conversation-123")
     monkeypatch.setattr("market_research.answer.ChatOpenAI", FakeChatOpenAI)
@@ -104,6 +107,147 @@ def test_create_model_sends_opencode_session_header(monkeypatch):
 
     assert captured["default_headers"]["x-opencode-session"] == "conversation-123"
     assert captured["default_headers"]["User-Agent"] == "market-research-assistant/0.1.0"
+
+
+@pytest.fixture
+def model_options(monkeypatch):
+    """Capture client construction without credentials or network requests."""
+    for name in (
+        "LLM_PROVIDER", "GROQ_API_KEY", "GROQ_MODEL", "GROQ_MAX_TOKENS",
+        "OPENCODE_API_KEY", "OPENCODE_MODEL", "OPENCODE_BASE_URL",
+        "OPENCODE_SESSION", "OPENCODE_USER_AGENT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    captured = {}
+
+    def fake_client(**kwargs):
+        captured.update(kwargs)
+        return captured
+
+    monkeypatch.setattr("market_research.answer.ChatOpenAI", fake_client)
+    return captured
+
+
+def test_groq_configuration_keeps_opencode_credentials_and_headers_separate(monkeypatch, model_options):
+    monkeypatch.setenv("LLM_PROVIDER", " Groq ")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-test-key")
+    monkeypatch.setenv("OPENCODE_API_KEY", "unused-opencode-key")
+    monkeypatch.setenv("OPENCODE_SESSION", "unused-session")
+    create_model()
+    assert model_options == {
+        "model": "openai/gpt-oss-20b",
+        "api_key": "groq-test-key",
+        "base_url": "https://api.groq.com/openai/v1",
+        "temperature": 0,
+        "max_tokens": 2048,
+        "use_responses_api": False,
+    }
+
+
+def test_groq_model_and_output_budget_are_configurable(monkeypatch, model_options):
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("GROQ_MODEL", "openai/gpt-oss-120b")
+    monkeypatch.setenv("GROQ_MAX_TOKENS", "4096")
+    create_model()
+    assert model_options["model"] == "openai/gpt-oss-120b"
+    assert model_options["max_tokens"] == 4096
+
+
+def test_existing_setup_defaults_to_opencode(monkeypatch, model_options):
+    monkeypatch.setenv("OPENCODE_API_KEY", "test-key")
+    create_model()
+    assert model_options["base_url"] == "https://opencode.ai/zen/go/v1"
+    assert model_options["model"] == "deepseek-v4-flash"
+    assert model_options["default_headers"]["x-opencode-session"]
+
+
+@pytest.mark.parametrize("provider,key", [("groq", "GROQ_API_KEY"), ("opencode", "OPENCODE_API_KEY")])
+def test_selected_provider_requires_its_own_key(monkeypatch, model_options, provider, key):
+    monkeypatch.setenv("LLM_PROVIDER", provider)
+    other_key = "OPENCODE_API_KEY" if provider == "groq" else "GROQ_API_KEY"
+    monkeypatch.setenv(other_key, "must-not-fall-back-to-this-key")
+    with pytest.raises(ValueError, match=f"{key} is not configured"):
+        create_model()
+    assert model_options == {}
+
+
+@pytest.mark.parametrize("provider", ["", "unknown"])
+def test_invalid_provider_fails_before_creating_client(monkeypatch, model_options, provider):
+    monkeypatch.setenv("LLM_PROVIDER", provider)
+    with pytest.raises(ValueError, match="LLM_PROVIDER must be"):
+        create_model()
+    assert model_options == {}
+
+
+@pytest.mark.parametrize("budget", ["0", "-1", "1.5", "", "many"])
+def test_invalid_groq_output_budget(monkeypatch, model_options, budget):
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("GROQ_MAX_TOKENS", budget)
+    with pytest.raises(ValueError, match="GROQ_MAX_TOKENS must be a positive integer"):
+        create_model()
+    assert model_options == {}
+
+
+def test_groq_client_supports_application_request_shapes_without_network(monkeypatch):
+    """Exercise real SDK serialization for JSON parsing, tools, and streaming.
+
+    Mock HTTP responses verify our integration contract, not Groq's live service.
+    """
+    from langchain_openai import ChatOpenAI
+    from market_research.parser import parse_market_request
+    from market_research.tools import stock_quote
+
+    requests = []
+
+    def respond(request):
+        payload = json.loads(request.content)
+        requests.append(payload)
+        assert str(request.url) == "https://api.groq.com/openai/v1/chat/completions"
+        assert request.headers["authorization"] == "Bearer groq-test-key"
+        assert "x-opencode-session" not in request.headers
+        if payload.get("stream"):
+            chunk = {
+                "id": "stream-test", "object": "chat.completion.chunk", "created": 0,
+                "model": payload["model"],
+                "choices": [{"index": 0, "delta": {"content": "Works"}, "finish_reason": None}],
+            }
+            return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                                  text="data: " + json.dumps(chunk) + "\n\ndata: [DONE]\n\n")
+        if payload.get("tools"):
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "quote-1", "type": "function", "function": {
+                    "name": "stock_quote", "arguments": '{"ticker":"AAPL"}',
+                },
+            }]}
+        else:
+            message = {"role": "assistant", "content": json.dumps({
+                "intent": "quote", "tickers": ["AAPL"], "shares": None,
+                "needs_quote": True, "needs_news": False, "needs_context": False,
+            })}
+        return httpx.Response(200, json={
+            "id": "completion-test", "object": "chat.completion", "created": 0,
+            "model": payload["model"],
+            "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+        })
+
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-test-key")
+    monkeypatch.delenv("GROQ_MODEL", raising=False)
+    monkeypatch.delenv("GROQ_MAX_TOKENS", raising=False)
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr("market_research.answer.ChatOpenAI",
+                            lambda **kwargs: ChatOpenAI(**kwargs, http_client=client))
+        model = create_model()
+        assert parse_market_request("What is AAPL's price?", model=model)["ticker"] == ["AAPL"]
+        call = model.bind_tools([stock_quote]).invoke("Get AAPL's quote").tool_calls[0]
+        assert call["name"] == "stock_quote"
+        assert call["args"] == {"ticker": "AAPL"}
+        assert "".join(chunk.content for chunk in model.stream("Reply Works")) == "Works"
+    assert requests[0]["response_format"] == {"type": "json_object"}
+    assert requests[1]["tools"][0]["function"]["name"] == "stock_quote"
+    assert requests[2]["stream"] is True
 
 
 def test_prepare_news_evidence_limits_untrusted_content():

@@ -59,7 +59,34 @@ def prepare_reference_evidence(
 
 
 def create_model() -> ChatOpenAI:
-    """Create a chat model using the OpenCode Go OpenAI-compatible endpoint."""
+    """Create the selected provider's OpenAI-compatible chat client.
+
+    Keep OpenCode as the default for existing installations. Selecting Groq is
+    explicit: missing credentials never cause a switch to another provider.
+    """
+    provider = os.getenv("LLM_PROVIDER", "opencode").strip().lower()
+    if provider not in {"opencode", "groq"}:
+        raise ValueError("LLM_PROVIDER must be 'opencode' or 'groq'.")
+
+    if provider == "groq":
+        api_key = os.getenv("GROQ_API_KEY", "").strip()
+        if not api_key:
+            raise ValueError("GROQ_API_KEY is not configured.")
+        try:
+            max_tokens = int(os.getenv("GROQ_MAX_TOKENS", "2048"))
+        except ValueError as exc:
+            raise ValueError("GROQ_MAX_TOKENS must be a positive integer.") from exc
+        if max_tokens <= 0:
+            raise ValueError("GROQ_MAX_TOKENS must be a positive integer.")
+        return ChatOpenAI(
+            model=os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
+            api_key=api_key,
+            base_url="https://api.groq.com/openai/v1",
+            temperature=0,
+            max_tokens=max_tokens,
+            use_responses_api=False,
+        )
+
     api_key = os.getenv("OPENCODE_API_KEY")
     base_url = os.getenv("OPENCODE_BASE_URL", "https://opencode.ai/zen/go/v1")
     model_name = os.getenv("OPENCODE_MODEL", "deepseek-v4-flash")
