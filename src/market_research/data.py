@@ -1,5 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
 import os
+import re
 from urllib.parse import urlparse
 
 import yfinance as yf
@@ -107,36 +108,49 @@ def get_stock_quote(ticker: str) -> dict:
     }
 
 
-def search_market_news(query: str) -> list[dict]:
-    """Search for recent market news and return structured results."""
-    search_query = query.strip()
-
+def build_market_news_query(query: str) -> str:
+    """Keep the requested company/topic and add missing news-search intent."""
+    search_query = " ".join(query.split())
     if not search_query:
         raise ValueError("News search query must not be empty.")
+    if not re.search(r"\b(?:recent|latest)\b", search_query, flags=re.IGNORECASE):
+        search_query += " recent"
+    if not re.search(r"\bnews\b", search_query, flags=re.IGNORECASE):
+        search_query += " company news"
+    return search_query
+
+
+def search_market_news(query: str) -> list[dict]:
+    """Search news from the past day, widening to a week for sparse results.
+
+    Date windows are provider filters, not a guarantee that every returned page
+    is a dated news article. Undated results remain eligible for later review.
+    """
+    search_query = build_market_news_query(query)
 
     api_key = os.getenv("TAVILY_API_KEY")
     if not api_key:
         raise ValueError("TAVILY_API_KEY is not configured.")
 
     client = TavilyClient(api_key=api_key)
-    response = client.search(
-        query=f"{search_query} latest",
-        topic="finance",
-        search_depth="basic",
-        time_range="day",
-        max_results=5,
-    )
+    search_options = {
+        "query": search_query,
+        "topic": "news",
+        "search_depth": "basic",
+        "max_results": 5,
+        "include_published_date": True,
+        "filter_by_published_date": False,
+        "include_answer": False,
+        "include_raw_content": False,
+        "auto_parameters": False,
+    }
+    response = client.search(**search_options, time_range="day")
 
     results = response.get("results", [])
     if len(results) < 2:
-        response = client.search(
-            query=f"{search_query} latest",
-            topic="finance",
-            search_depth="basic",
-            time_range="week",
-            max_results=5,
-        )
-        results = response.get("results", [])
+        response = client.search(**search_options, time_range="week")
+        # Widening the search must not erase a valid result from the past day.
+        results = response.get("results", []) or results
 
     news = []
     for result in results:

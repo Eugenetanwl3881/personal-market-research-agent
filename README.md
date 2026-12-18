@@ -7,7 +7,7 @@ A command-line application for sourced, informational equity-market research. It
 
 - Interprets one or more ticker symbols and an optional share quantity from a natural-language question.
 - Retrieves the latest available closing price from Yahoo Finance through `yfinance`.
-- Searches finance news through Tavily, preferring the past day and falling back to the past week when results are sparse.
+- Searches company news through Tavily's news topic, preferring the past day and falling back to the past week when results are sparse.
 - Retrieves relevant stable reference context from the local RAG knowledge base when a question asks for company or industry background.
 - Calculates share costs deterministically in Python.
 - Labels price type, trading date, retrieval time, source, and freshness.
@@ -181,6 +181,23 @@ python -m market_research.cli "Compare AAPL and MSFT prices."
 ```
 
 Running `market-research` with no question starts an interactive prompt.
+
+News queries are normalized by Python before reaching Tavily. For example,
+`AAPL` becomes `AAPL recent company news`; `Apple AAPL earnings` keeps the
+earnings topic and adds the missing recent-news terms. Queries that already
+contain those terms are not expanded again. This does not resolve ticker/company
+identity; the selector is instructed to include a company name when known.
+
+Both search windows use `topic="news"`, `search_depth="basic"`, and at most five
+results. The first search uses `time_range="day"`; fewer than two results triggers
+a `week` search with the same query and settings. An empty weekly response keeps
+any daily result. Automatic parameter selection, generated answers, and raw
+article content are disabled. Publication dates are requested explicitly;
+`filter_by_published_date=False` retains undated sources, whose dates remain
+unknown. Tavily dates are estimates and can reflect updates rather than original
+publication. See the [Tavily Search API reference](https://docs.tavily.com/documentation/api-reference/endpoint/search).
+These settings focus the search but do not guarantee article quality or freshness;
+landing-page filtering, deduplication, and quality ranking remain future work.
 
 The main command now uses native tool calling. After scope checking and structured
 parsing, `select_tools` asks the configured model for quote/news calls, and

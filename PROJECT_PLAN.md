@@ -7,7 +7,10 @@
 - Structured LLM request parsing with deterministic validation.
 - Multi-ticker latest-close retrieval through Yahoo Finance.
 - Freshness, trading-date, retrieval-time, currency, and source metadata for quotes.
-- Finance news retrieval through Tavily with a day-to-week fallback.
+- Company news retrieval through Tavily's news topic with a day-to-week fallback.
+- Deterministic recent-news query enrichment preserving requested topics, explicit
+  Tavily settings for both windows, and publication-date requests retaining undated
+  sources. An empty weekly search preserves an available daily result.
 - Deterministic share-cost calculation.
 - Guardrails and partial-answer fallbacks.
 - Grounded answer format with explicit source links and limitations.
