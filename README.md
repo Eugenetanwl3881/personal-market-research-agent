@@ -203,8 +203,11 @@ Available news survives quote failure, and available quotes/calculations survive
 news or selector failure. News-only empty results are distinguished from errors.
 Quote data is checked for matching ticker and a positive finite price before
 being accepted. Tool-news excerpts are mapped back to the existing answer state's
-`content` field. RAG-only requests bypass tool selection. The summary receives news
-availability/count separately, while article excerpts stay in the news prompt.
+`content` field. RAG-only requests bypass tool selection. The opening summary
+covers quotes, calculations, and reference evidence; news evidence and availability
+are handled in the dedicated news section. The summary prompt receives no article
+counts or news status, and instructs the model not to describe news or missing
+excerpts. News-only summaries point readers to the news section.
 Normal research usually adds one tool-selection model call, or more when the
 model requests tools across turns. Provider billing and quotas apply separately.
 The live main-CLI check exercised quote/news selection, share-cost calculation,

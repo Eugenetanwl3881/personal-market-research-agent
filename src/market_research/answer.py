@@ -158,12 +158,21 @@ def _summary_prompt(state: MarketResearchState) -> str:
     reference_evidence = prepare_reference_evidence(state.get("context", []))
     return f"""You are a market-research assistant.
 
-Write a factual 2–3 sentence answer to the user's question. Use verified quote
+Write a factual opening summary of the quote, calculation, and reference
+information requested by the user, using up to 2–3 sentences. Use verified quote
 data and calculations for market values. Use reference evidence only for
 stable company or industry background. Do not use Markdown headings, sources,
 disclaimers, or investment recommendations; Python renders those. Never call
 a latest closing price a live price. If the evidence does not support a fact,
 do not invent it.
+
+News is handled exclusively in the separate Recent news section. Do not discuss
+news coverage, article counts, headlines, publication dates, or news availability
+in this opening summary. Do not claim that news headlines, content, or excerpts
+are missing or unavailable. The absence of news evidence in this prompt is not
+a retrieval failure; a separate step handles news evidence and its limitations.
+For a news-only request, return exactly: See the Recent news section below for
+search results and availability.
 
 Use only the supplied reference evidence for report contents and company or
 industry background; do not fill evidence gaps from memory. If excerpts do not
@@ -181,12 +190,6 @@ Verified quote data:
 
 Calculation result:
 {state.get("calculation", "")}
-
-News availability:
-{json.dumps({"requested": state.get("needs_news", False), "status": state.get("news_status", "not_requested"), "article_count": len(state.get("news", []))})}
-News details and source links are rendered in a separate section. Use this
-availability status when describing news coverage. Do not claim that no news
-was supplied when article_count is positive; do not invent news details here.
 
 <reference_evidence>
 {json.dumps(reference_evidence, ensure_ascii=False)}

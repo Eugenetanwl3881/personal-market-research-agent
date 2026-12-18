@@ -13,15 +13,59 @@ from market_research.answer import (
 )
 
 
-def test_summary_prompt_reports_news_availability_without_duplicating_article_content():
-    prompt = _summary_prompt({
+@pytest.mark.parametrize("status", ["ok", "no_results", "error", "not_requested"])
+def test_summary_prompt_leaves_news_evidence_and_availability_to_news_section(status):
+    state = {
         "question": "AAPL quote and recent news?", "needs_news": True,
-        "news_status": "ok", "news": [{"title": "Headline", "content": "UNTRUSTED_NEWS_MARKER"}],
-    })
-    assert '"article_count": 1' in prompt
-    assert '"status": "ok"' in prompt
-    assert "Do not claim that no news" in prompt
+        "news_status": status,
+        "news": [{"title": "UNTRUSTED_HEADLINE", "content": "UNTRUSTED_NEWS_MARKER"}],
+        "quote": {"AAPL": {"price": 100.0}}, "calculation": "2 shares cost 200 USD",
+        "context": [{"source": "report.pdf", "content": "REFERENCE_EVIDENCE"}],
+    }
+    prompt = _summary_prompt(state)
+    assert prompt == _summary_prompt({**state, "news": [], "news_status": "not_requested"})
+    assert "News availability:" not in prompt
+    assert '"article_count"' not in prompt
+    assert "News is handled exclusively in the separate Recent news section" in prompt
+    assert "Do not claim that news headlines, content, or excerpts" in prompt
+    assert "For a news-only request, return exactly:" in prompt
+    assert "UNTRUSTED_HEADLINE" not in prompt
     assert "UNTRUSTED_NEWS_MARKER" not in prompt
+    assert '"price": 100.0' in prompt
+    assert "2 shares cost 200 USD" in prompt
+    assert "REFERENCE_EVIDENCE" in prompt
+
+
+def test_news_content_is_only_sent_to_news_generation_and_streamed_under_news(monkeypatch):
+    prompts = []
+
+    class Model:
+        def stream(self, prompt):
+            prompts.append(prompt)
+            if "<news_evidence>" in prompt:
+                assert "ARTICLE_EXCERPT" in prompt
+                yield SimpleNamespace(content="1. Reported news summary.")
+            else:
+                assert "ARTICLE_EXCERPT" not in prompt
+                yield SimpleNamespace(content="AAPL's latest available close is 100 USD.")
+
+    monkeypatch.setattr("market_research.answer.create_model", lambda: Model())
+    events = []
+    answer = write_market_answer({
+        "question": "AAPL quote and recent news?", "needs_quote": True,
+        "quote": {"AAPL": {"price": 100.0, "currency": "USD"}},
+        "needs_news": True, "news_status": "ok",
+        "news": [{"title": "Announcement", "content": "ARTICLE_EXCERPT",
+                  "url": "https://example.com/article"}],
+    }, stream_writer=events.append)
+    assert len(prompts) == 2
+    summary = answer.split("## Quotes")[0]
+    assert "Reported news summary" not in summary
+    assert "## Recent news\n\n1. Reported news summary." in answer
+    assert "https://example.com/article" in answer
+    streamed = "".join(event["text"] for event in events)
+    assert streamed.strip() == answer
+    assert streamed.index("## Recent news") < streamed.index("1. Reported news summary.")
 
 
 @pytest.mark.parametrize(
