@@ -244,6 +244,19 @@ def test_news_tool_normalizes_query_and_bounds_untrusted_fields(monkeypatch):
     assert "DO NOT PASS FULL ARTICLES" not in json.dumps(results)
 
 
+def test_tool_and_answer_preparation_keep_the_same_complete_news_sentence(monkeypatch):
+    from market_research.answer import prepare_news_evidence
+
+    content = "<p>Apple reported earnings.</p> " + "More details follow " * 100
+    monkeypatch.setattr(tools, "search_market_news", lambda query: [{
+        "title": "Earnings", "url": "https://example.com/article", "content": content,
+    }])
+    article = tools.market_news.invoke({"query": "Apple"})[0]
+    assert article["excerpt"] == "Apple reported earnings."
+    answer_evidence = prepare_news_evidence([{**article, "content": article["excerpt"]}])
+    assert answer_evidence[0]["excerpt"] == article["excerpt"]
+
+
 @pytest.mark.parametrize("url", ["javascript:alert(1)", "https://[broken", "https:///missing-host"])
 def test_unusable_news_urls_are_not_passed_as_sources(monkeypatch, url):
     monkeypatch.setattr(tools, "search_market_news", lambda query: [{"url": url}])

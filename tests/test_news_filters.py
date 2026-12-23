@@ -1,0 +1,67 @@
+"""Page-type regression cases; no live search or model calls."""
+
+import pytest
+
+from market_research.news_filters import filter_news_results, news_result_rejection_reason
+
+
+@pytest.mark.parametrize("url", [
+    "https://ca.finance.yahoo.com/quote/AAPL",
+    "https://uk.finance.yahoo.com/quote/AAPL/financials/",
+    "https://uk.finance.yahoo.com/quote/AAPL/analysis?tracking=1",
+    "https://finance.yahoo.com/quote/AAPL?chain_id=tracking",
+    "https://finance.yahoo.com/quote/AAPL/news",
+    "https://finance.yahoo.com/quote/BRK-B/history",
+    "https://finance.yahoo.com/%71uote/AAPL/financials",
+    "https://www.marketwatch.com/investing/stock/aapl",
+    "https://www.marketwatch.com/investing/stock/aapl/financials",
+    "https://www.nasdaq.com/market-activity/stocks/aapl/analyst-research",
+    "https://www.cnbc.com/quotes/AAPL/",
+    "https://example.com/", "https://example.com/search?q=AAPL",
+    "https://example.com/news/", "https://example.com/markets",
+])
+def test_known_landing_pages_are_rejected(url):
+    assert news_result_rejection_reason({"title": "Overview", "url": url}) is not None
+
+
+@pytest.mark.parametrize("url", [
+    "https://finance.yahoo.com/news/apple-announces-results-123.html",
+    "https://ca.finance.yahoo.com/news/apple-stock-rises.html",
+    "https://finance.yahoo.com/markets/stocks/articles/apple-results.html",
+    "https://finance.yahoo.com/quote/AAPL/news/earnings-announcement.html",
+    "https://www.marketwatch.com/story/apple-stock-price-rises",
+    "https://www.nasdaq.com/articles/apple-income-statement-explained",
+    "https://www.cnbc.com/2026/12/18/apple-earnings.html",
+    "https://investor.apple.com/news/earnings-release",
+    "https://example.com/analysis/apple-earnings-outlook",
+    "https://notfinance.yahoo.com/news/apple-announcement",
+])
+def test_article_candidates_are_kept_even_without_dates(url):
+    result = {"title": "Apple stock price rises after earnings", "url": url}
+    assert news_result_rejection_reason(result) is None
+
+
+@pytest.mark.parametrize("url", [None, "", "not-a-url", "javascript:alert(1)", "https://[broken"])
+def test_missing_or_invalid_links_are_rejected(url):
+    assert news_result_rejection_reason({"title": "Story", "url": url}) == "missing or invalid URL"
+
+
+def test_quote_overview_title_can_identify_an_unrecognized_route():
+    result = {"url": "https://example.com/company/aapl", "title":
+              "Apple Inc. (AAPL) Stock Price, News, Quote & History - Example"}
+    assert news_result_rejection_reason(result) == "stock quote overview title"
+
+
+def test_page_without_title_or_excerpt_is_rejected():
+    assert news_result_rejection_reason({"url": "https://example.com/article", "title": "  "}) == "no title or excerpt"
+
+
+def test_filter_preserves_order_metadata_and_original_records():
+    first = {"title": "Article one", "url": "https://example.com/first", "published_date": None}
+    second = {"title": "Article two", "url": "https://example.com/second", "content": "Evidence"}
+    rejected = {"title": "Overview", "url": "https://finance.yahoo.com/quote/AAPL"}
+    results = [first, rejected, second]
+    filtered = filter_news_results(results)
+    assert filtered == [first, second]
+    assert filtered[0] is first and filtered[1] is second
+    assert results == [first, rejected, second]

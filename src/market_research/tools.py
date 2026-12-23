@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .calculations import calculate_share_cost
 from .data import get_stock_quote, search_market_news
+from .text_utils import clip_news_excerpt
 
 
 class StockQuoteInput(BaseModel):
@@ -42,9 +43,11 @@ class MarketNewsInput(BaseModel):
         return " ".join(value.split()) if isinstance(value, str) else value
 
 
-def _news_text(value, limit: int) -> str:
+def _news_text(value, limit: int, *, sentence_boundary: bool = False) -> str:
     """Bound plain-text fields; this is formatting, not an injection detector."""
     text = re.sub(r"<[^>]*>", " ", html.unescape(str(value or "")))
+    if sentence_boundary:
+        return clip_news_excerpt(text, limit)
     return " ".join(text.split())[:limit]
 
 
@@ -74,7 +77,7 @@ def market_news(query: str) -> list[dict]:
             "publisher": _news_text(article.get("publisher") or "Unknown publisher", 200),
             "published_timestamp": _news_text(article.get("published_timestamp"), 100) or None,
             "url": url,
-            "excerpt": _news_text(article.get("content"), 1200),
+            "excerpt": _news_text(article.get("content"), 1200, sentence_boundary=True),
         })
     return evidence
 

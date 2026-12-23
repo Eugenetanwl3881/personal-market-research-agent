@@ -7,6 +7,7 @@ import yfinance as yf
 from dotenv import load_dotenv
 from tavily import TavilyClient
 
+from .news_filters import filter_news_results
 
 load_dotenv()
 
@@ -146,11 +147,12 @@ def search_market_news(query: str) -> list[dict]:
     }
     response = client.search(**search_options, time_range="day")
 
-    results = response.get("results", [])
+    results = filter_news_results(response.get("results", []))
     if len(results) < 2:
         response = client.search(**search_options, time_range="week")
-        # Widening the search must not erase a valid result from the past day.
-        results = response.get("results", []) or results
+        # Count candidates after filtering, and retain the daily candidates if
+        # the wider search yields nothing suitable.
+        results = filter_news_results(response.get("results", [])) or results
 
     news = []
     for result in results:

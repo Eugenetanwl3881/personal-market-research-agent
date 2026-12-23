@@ -65,9 +65,12 @@ def test_news_tool_uses_enriched_query_and_explicit_tavily_news_settings(tavily_
 
 
 @pytest.mark.parametrize("day_results,week_results", [
-    ([], []), ([], [{"title": "Weekly news"}]),
-    ([{"title": "Daily news"}], []),
-    ([{"title": "Daily news"}], [{"title": "Weekly news"}, {"title": "Another story"}]),
+    ([], []), ([], [{"title": "Weekly news", "url": "https://example.com/weekly"}]),
+    ([{"title": "Daily news", "url": "https://example.com/daily"}], []),
+    ([{"title": "Daily news", "url": "https://example.com/daily"}], [
+        {"title": "Weekly news", "url": "https://example.com/weekly"},
+        {"title": "Another story", "url": "https://example.com/another"},
+    ]),
 ])
 def test_sparse_news_widens_only_time_window_and_preserves_daily_result(tavily_search, day_results, week_results):
     calls, responses = tavily_search
@@ -102,6 +105,50 @@ def test_news_provider_failure_is_not_misreported_as_empty_results(tavily_search
     responses.append(RuntimeError("Tavily unavailable"))
     with pytest.raises(RuntimeError, match="Tavily unavailable"):
         data.search_market_news("AAPL")
+    assert len(calls) == 1
+
+
+def test_unsuitable_daily_pages_trigger_week_search_before_news_tool_returns(tavily_search):
+    calls, responses = tavily_search
+    responses.extend([
+        [{"title": "Quote", "url": "https://ca.finance.yahoo.com/quote/AAPL"},
+         {"title": "Financials", "url": "https://uk.finance.yahoo.com/quote/AAPL/financials"}],
+        [{"title": "Analyst overview", "url": "https://uk.finance.yahoo.com/quote/AAPL/analysis"},
+         {"title": "Apple announces earnings", "url": "https://finance.yahoo.com/news/apple-announces-earnings.html",
+          "content": "Reported earnings announcement", "published_date": "2026-12-17"}],
+    ])
+    articles = tools.market_news.invoke({"query": "AAPL"})
+    assert [call["time_range"] for call in calls] == ["day", "week"]
+    assert len(articles) == 1
+    assert articles[0]["title"] == "Apple announces earnings"
+    assert articles[0]["excerpt"] == "Reported earnings announcement"
+    assert articles[0]["published_timestamp"] == "2026-12-17"
+
+
+def test_filtered_week_results_do_not_erase_suitable_daily_article(tavily_search):
+    _, responses = tavily_search
+    daily = {"title": "Announcement", "url": "https://example.com/announcement"}
+    responses.extend([[daily], [{"title": "Quote", "url": "https://finance.yahoo.com/quote/AAPL"}]])
+    articles = data.search_market_news("AAPL")
+    assert [article["url"] for article in articles] == [daily["url"]]
+
+
+def test_only_unsuitable_results_return_no_news(tavily_search):
+    calls, responses = tavily_search
+    pages = [{"title": "Quote", "url": "https://finance.yahoo.com/quote/AAPL"}]
+    responses.extend([pages, pages])
+    assert tools.market_news.invoke({"query": "AAPL"}) == []
+    assert len(calls) == 2
+
+
+def test_two_suitable_daily_articles_do_not_trigger_week_search(tavily_search):
+    calls, responses = tavily_search
+    responses.append([
+        {"title": "Quote", "url": "https://finance.yahoo.com/quote/AAPL"},
+        {"title": "First article", "url": "https://example.com/first"},
+        {"title": "Second article", "url": "https://example.com/second"},
+    ])
+    assert len(data.search_market_news("AAPL")) == 2
     assert len(calls) == 1
 
 

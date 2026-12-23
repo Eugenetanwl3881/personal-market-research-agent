@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 
 from .state import MarketResearchState
+from .text_utils import clip_news_excerpt
 
 
 load_dotenv()
@@ -23,14 +24,14 @@ def prepare_news_evidence(
     """Limit untrusted news results to the fields needed for a brief summary."""
     evidence = []
     for article in news:
-        excerpt = " ".join(article.get("content", "").split())
+        excerpt = clip_news_excerpt(article.get("content", ""), max_excerpt_characters)
         evidence.append(
             {
                 "title": article.get("title", ""),
                 "publisher": article.get("publisher", "Unknown publisher"),
                 "published_timestamp": article.get("published_timestamp"),
                 "url": article.get("url", ""),
-                "excerpt": excerpt[:max_excerpt_characters],
+                "excerpt": excerpt,
             }
         )
     return evidence

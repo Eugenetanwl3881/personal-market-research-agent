@@ -189,15 +189,25 @@ contain those terms are not expanded again. This does not resolve ticker/company
 identity; the selector is instructed to include a company name when known.
 
 Both search windows use `topic="news"`, `search_depth="basic"`, and at most five
-results. The first search uses `time_range="day"`; fewer than two results triggers
-a `week` search with the same query and settings. An empty weekly response keeps
-any daily result. Automatic parameter selection, generated answers, and raw
+results. The first search uses `time_range="day"`; fewer than two suitable results
+after page filtering triggers a `week` search with the same query and settings.
+If the weekly search has no suitable candidates, any suitable daily result is
+preserved. Automatic parameter selection, generated answers, and raw
 article content are disabled. Publication dates are requested explicitly;
 `filter_by_published_date=False` retains undated sources, whose dates remain
 unknown. Tavily dates are estimates and can reflect updates rather than original
 publication. See the [Tavily Search API reference](https://docs.tavily.com/documentation/api-reference/endpoint/search).
-These settings focus the search but do not guarantee article quality or freshness;
-landing-page filtering, deduplication, and quality ranking remain future work.
+Before formatting evidence, deterministic checks exclude missing/invalid links,
+pages with neither a title nor an excerpt, publisher home pages, common search/news
+listing routes, and explicit stock overview routes on Yahoo Finance, MarketWatch,
+Nasdaq, and CNBC. A narrow stock-quote overview title pattern also catches that
+page type on unfamiliar routes. Publisher domains are not blocked: article paths
+from those same sites remain eligible. Rules and rejection reasons live in
+`news_filters.py`; they do not fetch pages or make additional model calls.
+Undated article candidates remain eligible. These conservative checks do not
+prove that every remaining page is a relevant, trustworthy, recent article;
+unknown overview routes can still pass. Deduplication and quality ranking remain
+future work.
 
 The main command now uses native tool calling. After scope checking and structured
 parsing, `select_tools` asks the configured model for quote/news calls, and
@@ -288,6 +298,12 @@ unexpected fields. Provider data errors remain possible.
 
 The news tool returns at most five articles with title, publisher, publication
 timestamp, HTTP(S) URL, and a plain-text excerpt capped at 1,200 characters.
+When clipping is necessary, both the tool and answer preparation use the same
+helper to end at the last complete sentence within the cap. If none fits, they
+use a word boundary, falling back to a hard cut for a single oversized word.
+Short excerpts remain intact after whitespace normalization; punctuation is
+never added. Sentence detection uses lightweight punctuation rules with common
+English abbreviation handling, rather than a full language-aware tokenizer.
 Additional raw article fields are dropped. Formatting removes HTML tags but
 does not detect or guarantee protection against prompt injection. The prompt
 explicitly treats all article fields as untrusted data, requires source links

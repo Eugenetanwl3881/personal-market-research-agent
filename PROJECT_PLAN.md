@@ -11,6 +11,9 @@
 - Deterministic recent-news query enrichment preserving requested topics, explicit
   Tavily settings for both windows, and publication-date requests retaining undated
   sources. An empty weekly search preserves an available daily result.
+- Conservative news page filtering for known quote/overview routes, common index
+  pages, invalid links, and empty evidence. Fallback decisions count filtered
+  candidates; a wider search with no suitable results retains daily candidates.
 - Deterministic share-cost calculation.
 - Guardrails and partial-answer fallbacks.
 - Grounded answer format with explicit source links and limitations.
