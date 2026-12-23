@@ -189,10 +189,11 @@ contain those terms are not expanded again. This does not resolve ticker/company
 identity; the selector is instructed to include a company name when known.
 
 Both search windows use `topic="news"`, `search_depth="basic"`, and at most five
-results. The first search uses `time_range="day"`; fewer than two suitable results
-after page filtering triggers a `week` search with the same query and settings.
-If the weekly search has no suitable candidates, any suitable daily result is
-preserved. Automatic parameter selection, generated answers, and raw
+results. The first search uses `time_range="day"`; fewer than two unique suitable
+results after page filtering and deduplication triggers a `week` search with the
+same query and settings. Daily candidates are combined with the filtered weekly
+candidates, deduplicated again, and limited to five articles. Daily results keep
+priority even when weekly results exist. Automatic parameter selection, generated answers, and raw
 article content are disabled. Publication dates are requested explicitly;
 `filter_by_published_date=False` retains undated sources, whose dates remain
 unknown. Tavily dates are estimates and can reflect updates rather than original
@@ -200,14 +201,27 @@ publication. See the [Tavily Search API reference](https://docs.tavily.com/docum
 Before formatting evidence, deterministic checks exclude missing/invalid links,
 pages with neither a title nor an excerpt, publisher home pages, common search/news
 listing routes, and explicit stock overview routes on Yahoo Finance, MarketWatch,
-Nasdaq, and CNBC. A narrow stock-quote overview title pattern also catches that
+Nasdaq, and CNBC. Tavily `/knowledge/company/...` directory profiles are also
+excluded, including profiles about the requested issuer: they are not news
+articles. A narrow stock-quote overview title pattern also catches that
 page type on unfamiliar routes. Publisher domains are not blocked: article paths
 from those same sites remain eligible. Rules and rejection reasons live in
 `news_filters.py`; they do not fetch pages or make additional model calls.
 Undated article candidates remain eligible. These conservative checks do not
 prove that every remaining page is a relevant, trustworthy, recent article;
-unknown overview routes can still pass. Deduplication and quality ranking remain
-future work.
+unknown overview routes can still pass. Quality ranking remains future work.
+
+`news_dedup.py` compares URLs without modifying source URLs: it ignores fragments,
+known tracking parameters, `www`, default ports, and recognized Yahoo Finance
+regional host variants. Functional query parameters and path case are preserved.
+It also compares substantial normalized headlines (at least six words), and
+near-copy excerpts of at least forty words using five-word sequence overlap
+(Jaccard at least 0.9) plus headline overlap (at least 0.8). Different known
+publication days, numeric figures, or checked negations prevent text-based
+merges; a repeated URL still identifies the same page. The first occurrence keeps
+its original URL, publisher, date, and content. No extra model calls or page
+fetches are used. These lexical rules can miss paraphrased syndicated stories or
+merge same-day reporting about the same event; they are not semantic proof.
 
 The main command now uses native tool calling. After scope checking and structured
 parsing, `select_tools` asks the configured model for quote/news calls, and

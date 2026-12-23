@@ -56,6 +56,18 @@ def test_page_without_title_or_excerpt_is_rejected():
     assert news_result_rejection_reason({"url": "https://example.com/article", "title": "  "}) == "no title or excerpt"
 
 
+@pytest.mark.parametrize("profile", ["eL7xXx9SgNQa", "t1DUD9cPqk0u", "X6TVDCJuMZBn", "any-new-company"])
+def test_tavily_company_profiles_are_not_news_articles(profile):
+    result = {"title": "AAPL", "url": f"https://tavily.com/knowledge/company/{profile}",
+              "content": "Company directory information"}
+    assert news_result_rejection_reason(result) == "company directory profile"
+
+
+def test_tavily_publisher_is_not_blocked_wholesale():
+    result = {"title": "Tavily announces a product update", "url": "https://tavily.com/blog/product-update"}
+    assert news_result_rejection_reason(result) is None
+
+
 def test_filter_preserves_order_metadata_and_original_records():
     first = {"title": "Article one", "url": "https://example.com/first", "published_date": None}
     second = {"title": "Article two", "url": "https://example.com/second", "content": "Evidence"}

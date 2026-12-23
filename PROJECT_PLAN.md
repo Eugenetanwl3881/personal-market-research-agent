@@ -14,6 +14,11 @@
 - Conservative news page filtering for known quote/overview routes, common index
   pages, invalid links, and empty evidence. Fallback decisions count filtered
   candidates; a wider search with no suitable results retains daily candidates.
+- News deduplication by normalized URL, substantial matching headlines, and
+  high-overlap excerpts with related headlines. Unique-candidate counts drive
+  the week fallback; combined daily/weekly results retain first-source metadata
+  and daily priority, capped at five articles. Text checks preserve differing
+  known publication days, figures, and checked negations.
 - Deterministic share-cost calculation.
 - Guardrails and partial-answer fallbacks.
 - Grounded answer format with explicit source links and limitations.

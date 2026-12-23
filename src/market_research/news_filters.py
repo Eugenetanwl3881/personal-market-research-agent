@@ -57,6 +57,8 @@ def news_result_rejection_reason(result: dict) -> str | None:
         return "publisher home page"
     if parts in {("search",), ("search-results",), ("news",), ("markets",)}:
         return "search or news listing page"
+    if (host == "tavily.com" or host.endswith(".tavily.com")) and parts[:2] == ("knowledge", "company"):
+        return "company directory profile"
 
     for domain, prefix, sections in _OVERVIEW_ROUTES:
         if host != domain and not host.endswith("." + domain):

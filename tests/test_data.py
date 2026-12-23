@@ -80,7 +80,7 @@ def test_sparse_news_widens_only_time_window_and_preserves_daily_result(tavily_s
     assert calls[0]["time_range"] == "day"
     assert calls[1] == {**calls[0], "time_range": "week"}
     assert "Microsoft MSFT Azure outage" in calls[0]["query"]
-    expected = week_results or day_results
+    expected = day_results + week_results
     assert [article["title"] for article in articles] == [item["title"] for item in expected]
 
 
@@ -150,6 +150,65 @@ def test_two_suitable_daily_articles_do_not_trigger_week_search(tavily_search):
     ])
     assert len(data.search_market_news("AAPL")) == 2
     assert len(calls) == 1
+
+
+def test_duplicate_daily_urls_trigger_fallback_and_both_windows_are_deduplicated(tavily_search):
+    calls, responses = tavily_search
+    daily = {"title": "Apple earnings announcement", "url": "https://example.com/apple"}
+    other = {"title": "Apple product launch", "url": "https://example.com/product"}
+    responses.extend([
+        [daily, {**daily, "url": daily["url"] + "?utm_source=copy"}],
+        [{**daily, "url": daily["url"] + "#top"}, other, other],
+    ])
+    articles = tools.market_news.invoke({"query": "AAPL"})
+    assert [call["time_range"] for call in calls] == ["day", "week"]
+    assert [item["url"] for item in articles] == [daily["url"], other["url"]]
+
+
+def test_identical_daily_headlines_count_as_one_candidate(tavily_search):
+    calls, responses = tavily_search
+    headline = "Apple announces a new service for enterprise customers"
+    responses.extend([
+        [{"title": headline, "url": "https://example.com/story"},
+         {"title": headline, "url": "https://other.com/copy"}], [],
+    ])
+    assert len(data.search_market_news("AAPL")) == 1
+    assert len(calls) == 2
+
+
+def test_combined_results_preserve_daily_priority_and_five_article_cap(tavily_search):
+    _, responses = tavily_search
+    daily = {"title": "Daily announcement", "url": "https://example.com/daily"}
+    weekly = [{"title": f"Weekly story {index}", "url": f"https://example.com/weekly/{index}"}
+              for index in range(5)]
+    responses.extend([[daily], weekly])
+    articles = data.search_market_news("AAPL")
+    assert [item["url"] for item in articles] == [daily["url"], *[item["url"] for item in weekly[:4]]]
+
+
+def test_tavily_company_profiles_never_reach_news_tool_evidence(tavily_search):
+    calls, responses = tavily_search
+    stories = [
+        {"title": "Apple shares rise following earnings", "url": "https://example.com/apple-earnings"},
+        {"title": "Apple announces services expansion", "url": "https://example.com/apple-services"},
+    ]
+    profiles = [
+        {"title": title, "url": f"https://tavily.com/knowledge/company/{index}",
+         "content": "Company overview, workforce and financial statistics"}
+        for index, title in enumerate(["Apple", "AAPL", "AAPL Consulting Engineers LLC"])
+    ]
+    responses.append([*stories, *profiles])
+    evidence = tools.market_news.invoke({"query": "Apple AAPL"})
+    assert [item["url"] for item in evidence] == [item["url"] for item in stories]
+    assert len(calls) == 1
+
+
+def test_only_tavily_profiles_trigger_fallback_and_then_no_news(tavily_search):
+    calls, responses = tavily_search
+    profiles = [{"title": "Apple", "url": "https://tavily.com/knowledge/company/apple"}]
+    responses.extend([profiles, profiles])
+    assert tools.market_news.invoke({"query": "Apple AAPL"}) == []
+    assert [call["time_range"] for call in calls] == ["day", "week"]
 
 
 def test_format_timestamp_is_readable():
