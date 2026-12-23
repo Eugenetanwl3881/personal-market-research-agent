@@ -211,6 +211,37 @@ def test_only_tavily_profiles_trigger_fallback_and_then_no_news(tavily_search):
     assert [call["time_range"] for call in calls] == ["day", "week"]
 
 
+def test_publication_date_and_retrieval_metadata_survive_tool_and_graph(tavily_search, monkeypatch):
+    from datetime import datetime, timezone
+    from langchain_core.messages import AIMessage
+    from market_research.agent_tools import execute_market_tools
+
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(data, "datetime", FixedDatetime)
+    _, responses = tavily_search
+    raw = "Wed, 23 Dec 2026 11:00:00 GMT"
+    responses.append([
+        {"title": "Apple earnings", "url": "https://example.com/first", "published_date": raw},
+        {"title": "Apple services", "url": "https://example.com/second"},
+    ])
+    state = {"needs_news": True, "ticker": ["AAPL"], "tool_messages": [AIMessage(content="", tool_calls=[{
+        "name": "market_news", "args": {"query": "Apple AAPL"}, "id": "news-1", "type": "tool_call",
+    }])]}
+    result = execute_market_tools(state, lambda event: None)
+    assert result["news_status"] == "ok"
+    first, second = result["news"]
+    assert first["published_timestamp"] == raw
+    assert first["retrieved_at"] == "2026-12-23T12:00:00+00:00"
+    assert first["freshness_status"] == "within_past_day"
+    assert first["published_at"] == "2026-12-23T11:00:00+00:00"
+    assert second["published_timestamp"] is None
+    assert second["freshness_status"] == "unknown"
+
+
 def test_format_timestamp_is_readable():
     assert format_timestamp("2026-08-26T13:30:00-04:00") == (
         "August 26, 2026 at 1:30 PM UTC-04:00"

@@ -9,6 +9,7 @@ from tavily import TavilyClient
 
 from .news_filters import filter_news_results
 from .news_dedup import deduplicate_news_results
+from .news_freshness import news_date_metadata
 
 load_dotenv()
 
@@ -156,6 +157,7 @@ def search_market_news(query: str) -> list[dict]:
             *results, *filter_news_results(response.get("results", [])),
         ])[:5]
 
+    retrieved_at = datetime.now(timezone.utc).isoformat()
     news = []
     for result in results:
         url = result.get("url", "")
@@ -165,6 +167,7 @@ def search_market_news(query: str) -> list[dict]:
                 "title": result.get("title", ""),
                 "publisher": result.get("source") or publisher_from_url(url),
                 "published_timestamp": published_timestamp,
+                **news_date_metadata(published_timestamp, retrieved_at),
                 "url": url,
                 "content": result.get("content", ""),
             }

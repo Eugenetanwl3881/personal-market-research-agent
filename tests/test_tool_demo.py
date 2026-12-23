@@ -236,7 +236,11 @@ def test_news_tool_normalizes_query_and_bounds_untrusted_fields(monkeypatch):
     results = tools.market_news.invoke({"query": "  Apple   earnings \n "})
     assert calls == ["Apple earnings"]
     assert len(results) == 5
-    assert set(results[0]) == {"title", "publisher", "published_timestamp", "url", "excerpt"}
+    assert set(results[0]) == {
+        "title", "publisher", "published_timestamp", "url", "excerpt",
+        "published_at", "published_timestamp_display", "retrieved_at",
+        "retrieved_at_display", "freshness_status", "freshness_note",
+    }
     assert len(results[0]["title"]) <= 400 and len(results[0]["publisher"]) <= 200
     assert len(results[0]["excerpt"]) <= 1200
     assert "<p>" not in results[0]["excerpt"]

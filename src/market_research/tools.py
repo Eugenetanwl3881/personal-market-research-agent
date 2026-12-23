@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .calculations import calculate_share_cost
 from .data import get_stock_quote, search_market_news
 from .text_utils import clip_news_excerpt
+from .news_freshness import news_date_metadata
 
 
 class StockQuoteInput(BaseModel):
@@ -72,10 +73,13 @@ def market_news(query: str) -> list[dict]:
             valid_url = False
         if not valid_url:
             url = ""
+        published = _news_text(article.get("published_timestamp"), 100) or None
+        retrieved = _news_text(article.get("retrieved_at"), 100) or None
         evidence.append({
             "title": _news_text(article.get("title"), 400),
             "publisher": _news_text(article.get("publisher") or "Unknown publisher", 200),
-            "published_timestamp": _news_text(article.get("published_timestamp"), 100) or None,
+            "published_timestamp": published,
+            **news_date_metadata(published, retrieved),
             "url": url,
             "excerpt": _news_text(article.get("content"), 1200, sentence_boundary=True),
         })

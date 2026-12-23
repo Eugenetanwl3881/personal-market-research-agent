@@ -198,6 +198,23 @@ article content are disabled. Publication dates are requested explicitly;
 `filter_by_published_date=False` retains undated sources, whose dates remain
 unknown. Tavily dates are estimates and can reflect updates rather than original
 publication. See the [Tavily Search API reference](https://docs.tavily.com/documentation/api-reference/endpoint/search).
+
+Each returned article preserves the provider's `published_timestamp`, adds a
+separate UTC `retrieved_at`, and carries deterministic metadata from
+`news_freshness.py`. Offset-aware ISO and RFC-style dates are normalized to UTC
+in `published_at` and formatted for display. Python classifies elapsed age at
+retrieval as `within_past_day` (up to 24 hours), `within_past_week` (up to seven
+days), or `older_than_week`. Times later than retrieval are `future_date`.
+Missing, malformed, date-only, and timezone-free publication values have
+`freshness_status="unknown"` with a reason; no time or timezone is guessed.
+Date-only values remain visible as dates. All these results remain eligible:
+freshness checks label uncertainty rather than filtering or ranking articles.
+Sources show publication/update estimates, retrieval times, freshness labels,
+and notes; uncertain, future-dated, and older items are flagged under Data
+limitations. The news model receives the same metadata and must not infer that
+newly retrieved content was newly published. Recency is assessed at retrieval,
+not independently verified against the original publisher.
+
 Before formatting evidence, deterministic checks exclude missing/invalid links,
 pages with neither a title nor an excerpt, publisher home pages, common search/news
 listing routes, and explicit stock overview routes on Yahoo Finance, MarketWatch,
