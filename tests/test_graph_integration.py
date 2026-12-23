@@ -57,7 +57,7 @@ def test_valid_quote_news_and_calculation(monkeypatch):
         "needs_news": True,
     })
     monkeypatch.setattr(tools_module, "get_stock_quote", quote)
-    monkeypatch.setattr(tools_module, "search_market_news", lambda query: [{"title": "News"}])
+    monkeypatch.setattr(tools_module, "search_market_news", lambda query, **kwargs: [{"title": "News"}])
 
     result = graph_module.build_graph().invoke({"question": "AAPL with 15 shares and news"})
 
@@ -76,7 +76,7 @@ def test_valid_quote_with_no_news_still_returns_calculation(monkeypatch):
         "needs_news": True,
     })
     monkeypatch.setattr(tools_module, "get_stock_quote", quote)
-    monkeypatch.setattr(tools_module, "search_market_news", lambda query: [])
+    monkeypatch.setattr(tools_module, "search_market_news", lambda query, **kwargs: [])
 
     result = graph_module.build_graph().invoke({"question": "AAPL with 15 shares and news"})
 
@@ -140,7 +140,7 @@ def test_news_api_failure_preserves_quote_and_calculation(monkeypatch):
     monkeypatch.setattr(
         tools_module,
         "search_market_news",
-        lambda query: (_ for _ in ()).throw(RuntimeError("Tavily unavailable.")),
+        lambda query, **kwargs: (_ for _ in ()).throw(RuntimeError("Tavily unavailable.")),
     )
 
     result = graph_module.build_graph().invoke({"question": "AAPL with 15 shares and news"})
@@ -345,7 +345,7 @@ def test_main_graph_selects_tools_over_multiple_turns_and_streams_events(monkeyp
 
     monkeypatch.setattr(graph_module, "create_model", Model)
     monkeypatch.setattr(tools_module, "get_stock_quote", quote)
-    monkeypatch.setattr(tools_module, "search_market_news", lambda query: [{"title": "News", "content": "Evidence"}])
+    monkeypatch.setattr(tools_module, "search_market_news", lambda query, **kwargs: [{"title": "News", "content": "Evidence"}])
     updates = list(graph_module.build_graph().stream(
         {"question": "What do 2 shares of AAPL cost and what is its recent news?"},
         stream_mode=["updates", "custom"],
@@ -372,7 +372,7 @@ def test_failed_quote_does_not_prevent_requested_news(monkeypatch):
         "needs_quote": True, "needs_news": True,
     })
     monkeypatch.setattr(tools_module, "get_stock_quote", lambda ticker: (_ for _ in ()).throw(RuntimeError("Quote down")))
-    monkeypatch.setattr(tools_module, "search_market_news", lambda query: [{"title": "News", "content": "Evidence"}])
+    monkeypatch.setattr(tools_module, "search_market_news", lambda query, **kwargs: [{"title": "News", "content": "Evidence"}])
     result = graph_module.build_graph().invoke({"question": "AAPL price and recent news?"})
     assert result["quote"] == {} and result["news_status"] == "ok"
     assert "Quote down" in result["errors"][0]

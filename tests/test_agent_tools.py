@@ -42,7 +42,7 @@ def providers(monkeypatch):
         calls.append(("quote", ticker))
         return {"ticker": ticker, "price": 100.0, "currency": "USD"}
 
-    def news(query):
+    def news(query, **kwargs):
         calls.append(("news", query))
         return [{"title": "Headline", "url": "https://example.com/news", "content": "Evidence"}]
 
@@ -104,7 +104,7 @@ def test_invalid_quote_data_never_reaches_calculation(monkeypatch, price):
 
 
 def test_empty_news_completes_without_retry_and_does_not_require_quote(monkeypatch):
-    monkeypatch.setattr(tools, "search_market_news", lambda query: [])
+    monkeypatch.setattr(tools, "search_market_news", lambda query, **kwargs: [])
     model = Model([AIMessage(content="", tool_calls=[call("market_news", {"query": "Apple"}, "news-1")])])
     current = execute(select(state(needs_quote=False), model))
     assert model.allowed == [["market_news"]]

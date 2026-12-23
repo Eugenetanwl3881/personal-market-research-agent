@@ -1,4 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
+from collections import Counter
+from collections.abc import Callable
 import os
 import re
 from urllib.parse import urlparse
@@ -7,7 +9,7 @@ import yfinance as yf
 from dotenv import load_dotenv
 from tavily import TavilyClient
 
-from .news_filters import filter_news_results
+from .news_filters import news_result_rejection_reason
 from .news_dedup import deduplicate_news_results
 from .news_freshness import news_date_metadata
 
@@ -123,7 +125,7 @@ def build_market_news_query(query: str) -> str:
     return search_query
 
 
-def search_market_news(query: str) -> list[dict]:
+def search_market_news(query: str, *, on_diagnostic: Callable[[dict], None] | None = None) -> list[dict]:
     """Search news from the past day, widening to a week for sparse results.
 
     Date windows are provider filters, not a guarantee that every returned page
@@ -147,15 +149,52 @@ def search_market_news(query: str) -> list[dict]:
         "include_raw_content": False,
         "auto_parameters": False,
     }
-    response = client.search(**search_options, time_range="day")
-
-    results = deduplicate_news_results(filter_news_results(response.get("results", [])))
-    if len(results) < 2:
-        response = client.search(**search_options, time_range="week")
-        # Daily evidence keeps priority; deduplicate within and across windows.
-        results = deduplicate_news_results([
-            *results, *filter_news_results(response.get("results", [])),
-        ])[:5]
+    results = []
+    reports = []
+    for window in ("day", "week"):
+        try:
+            response = client.search(**search_options, time_range=window)
+        except Exception as exc:
+            if on_diagnostic:
+                on_diagnostic({"phase": "window", "status": "error", "window": window,
+                               "query": search_query, "error_type": type(exc).__name__})
+            raise
+        raw = response.get("results", [])
+        candidates = []
+        reasons = Counter()
+        for result in raw:
+            reason = news_result_rejection_reason(result)
+            if reason is None:
+                candidates.append(result)
+            else:
+                reasons[reason] += 1
+        unique = deduplicate_news_results(candidates)
+        # Daily evidence retains priority; count overlap before applying the cap.
+        combined = deduplicate_news_results([*results, *unique])
+        report = {
+            "phase": "window", "status": "success", "window": window,
+            "query": search_query, "returned": len(raw),
+            "filtered_out": sum(reasons.values()), "filter_reasons": dict(reasons),
+            "duplicates_removed": len(candidates) - len(unique), "unique": len(unique),
+            "cross_window_duplicates_removed": len(results) + len(unique) - len(combined),
+            "limit_removed": max(0, len(combined) - 5), "kept": min(5, len(combined)),
+        }
+        results = combined[:5]
+        reports.append(report)
+        if on_diagnostic:
+            on_diagnostic(report)
+        if len(results) >= 2:
+            break
+    if on_diagnostic:
+        on_diagnostic({
+            "phase": "summary", "status": "success", "query": search_query,
+            "returned": sum(report["returned"] for report in reports),
+            "filtered_out": sum(report["filtered_out"] for report in reports),
+            "duplicates_removed": sum(report["duplicates_removed"] + report["cross_window_duplicates_removed"]
+                                      for report in reports),
+            "limit_removed": sum(report["limit_removed"] for report in reports),
+            "kept": len(results), "fallback_used": len(reports) > 1,
+        })
 
     retrieved_at = datetime.now(timezone.utc).isoformat()
     news = []

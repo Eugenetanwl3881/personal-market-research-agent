@@ -108,6 +108,98 @@ def test_news_provider_failure_is_not_misreported_as_empty_results(tavily_search
     assert len(calls) == 1
 
 
+def test_news_diagnostics_count_rejections_and_duplicates_across_windows(tavily_search):
+    _, responses = tavily_search
+    daily = {"title": "Apple earnings", "url": "https://example.com/earnings"}
+    other = {"title": "Apple services", "url": "https://example.com/services"}
+    responses.extend([
+        [daily, {**daily, "url": daily["url"] + "?utm_source=copy"},
+         {"title": "Quote", "url": "https://finance.yahoo.com/quote/AAPL"},
+         {"title": "Profile", "url": "https://tavily.com/knowledge/company/apple"}],
+        [daily, other, other],
+    ])
+    reports = []
+    articles = data.search_market_news("Apple AAPL", on_diagnostic=reports.append)
+    day, week, total = reports
+    assert day == {
+        "phase": "window", "status": "success", "window": "day",
+        "query": "Apple AAPL recent company news", "returned": 4, "filtered_out": 2,
+        "filter_reasons": {"stock quote or overview page": 1, "company directory profile": 1},
+        "duplicates_removed": 1, "unique": 1, "cross_window_duplicates_removed": 0,
+        "limit_removed": 0, "kept": 1,
+    }
+    assert week["returned"] == 3 and week["duplicates_removed"] == 1
+    assert week["unique"] == 2 and week["cross_window_duplicates_removed"] == 1
+    assert total == {
+        "phase": "summary", "status": "success", "query": "Apple AAPL recent company news",
+        "returned": 7, "filtered_out": 2, "duplicates_removed": 3,
+        "limit_removed": 0, "kept": 2, "fallback_used": True,
+    }
+    assert len(articles) == total["kept"]
+    assert total["returned"] == total["filtered_out"] + total["duplicates_removed"] + total["limit_removed"] + total["kept"]
+    assert "phase" not in articles[0]  # Diagnostics are not article evidence.
+
+
+def test_empty_windows_and_failed_requests_have_distinct_diagnostics(tavily_search):
+    _, responses = tavily_search
+    reports = []
+    responses.extend([[], RuntimeError("Provider failed")])
+    with pytest.raises(RuntimeError, match="Provider failed"):
+        data.search_market_news("AAPL", on_diagnostic=reports.append)
+    assert reports[0]["status"] == "success" and reports[0]["returned"] == 0
+    assert reports[1] == {"phase": "window", "status": "error", "window": "week",
+                           "query": "AAPL recent company news", "error_type": "RuntimeError"}
+    assert "returned" not in reports[1]  # A failure is not an empty search.
+
+
+def test_news_diagnostics_report_article_cap_separately_from_duplicates(tavily_search):
+    _, responses = tavily_search
+    responses.extend([
+        [{"title": "Daily article", "url": "https://example.com/daily"}],
+        [{"title": f"Weekly article {index}", "url": f"https://example.com/{index}"} for index in range(5)],
+    ])
+    reports = []
+    assert len(data.search_market_news("AAPL", on_diagnostic=reports.append)) == 5
+    assert reports[-1]["returned"] == 6
+    assert reports[-1]["duplicates_removed"] == 0
+    assert reports[-1]["limit_removed"] == 1
+
+
+def test_diagnostics_flow_through_real_graph_without_entering_model_evidence(tavily_search, monkeypatch):
+    import json
+    from langchain_core.messages import AIMessage
+    from market_research.graph import build_graph
+    from market_research import graph
+
+    class Model:
+        def bind_tools(self, allowed):
+            return self
+
+        def invoke(self, messages):
+            return AIMessage(content="", tool_calls=[{
+                "name": "market_news", "args": {"query": "Apple AAPL"}, "id": "news-1",
+            }])
+
+    monkeypatch.setattr(graph, "create_model", Model)
+    monkeypatch.setattr(graph, "parse_market_request", lambda question, model: {
+        "intent": "news", "ticker": ["AAPL"], "shares": None,
+        "needs_quote": False, "needs_news": True,
+    })
+    observed = []
+    monkeypatch.setattr(graph, "write_market_answer", lambda state, stream_writer: observed.append(state) or "Done")
+    _, responses = tavily_search
+    responses.extend([[], []])
+    updates = list(build_graph().stream({"question": "What is the latest news about Apple?"},
+                                       stream_mode=["updates", "custom"]))
+    events = [event for mode, event in updates if mode == "custom"]
+    assert [event["phase"] for event in events if event["type"] == "news_search"] == ["window", "window", "summary"]
+    result = next(event for event in events if event["type"] == "tool_result")
+    assert result["status"] == "success" and result["news_status"] == "no_results" and result["article_count"] == 0
+    payload = json.loads(observed[0]["tool_messages"][-1].content)
+    assert payload == {"status": "success", "news_status": "no_results", "news": []}
+    assert set(tools.market_news.args_schema.model_fields) == {"query"}
+
+
 def test_unsuitable_daily_pages_trigger_week_search_before_news_tool_returns(tavily_search):
     calls, responses = tavily_search
     responses.extend([

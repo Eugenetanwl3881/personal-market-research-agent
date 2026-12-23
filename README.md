@@ -215,6 +215,27 @@ limitations. The news model receives the same metadata and must not infer that
 newly retrieved content was newly published. Recency is assessed at retrieval,
 not independently verified against the original publisher.
 
+News search diagnostics stream to the CLI before answer generation. Each day or
+week window reports raw results returned, pages filtered out with rejection-reason
+counts, duplicates removed within that window, unique candidates, overlap with
+earlier results, articles dropped by the five-item cap, and the overall count kept.
+A final summary totals both windows and states whether the week fallback ran.
+For example:
+
+```text
+- News search [day]: 5 returned, 3 filtered out, 1 duplicates removed, 1 unique in window; 0 overlaps with earlier results, 0 over limit, 1 kept overall
+  - Filtered 3: company directory profile
+```
+
+An API failure is reported as a failed window, not zero results. The tool-result
+line separately shows `ok` or `no_results` with the article count. Totals count
+within-window and cross-window duplicates exactly once; raw returned counts may
+include the same article in both requests. Diagnostics use an optional callback
+on `search_market_news`, passed through runtime tool configuration and the graph's
+existing custom stream. They do not enter model evidence, add API calls, or persist
+raw search responses. Direct Python callers can collect reports using
+`search_market_news("AAPL", on_diagnostic=reports.append)` with `reports = []`.
+
 Before formatting evidence, deterministic checks exclude missing/invalid links,
 pages with neither a title nor an excerpt, publisher home pages, common search/news
 listing routes, and explicit stock overview routes on Yahoo Finance, MarketWatch,

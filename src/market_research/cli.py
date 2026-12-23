@@ -35,7 +35,25 @@ def main() -> None:
             if data.get("type") == "tool_call":
                 print(f"- Tool requested: {data['name']} {json.dumps(data['args'])}", flush=True)
             elif data.get("type") == "tool_result":
-                print(f"- Tool result: {data['name']} ({data['status']})", flush=True)
+                detail = (f", {data['news_status']}, {data['article_count']} articles"
+                          if "news_status" in data else "")
+                print(f"- Tool result: {data['name']} ({data['status']}{detail})", flush=True)
+            elif data.get("type") == "news_search":
+                if data["status"] == "error":
+                    print(f"- News search [{data['window']}]: failed ({data['error_type']})", flush=True)
+                elif data["phase"] == "summary":
+                    print(f"- News search total: {data['returned']} returned, "
+                          f"{data['filtered_out']} filtered out, {data['duplicates_removed']} duplicates removed, "
+                          f"{data['limit_removed']} over limit, {data['kept']} kept "
+                          f"(week fallback: {'yes' if data['fallback_used'] else 'no'})", flush=True)
+                else:
+                    print(f"- News search [{data['window']}]: {data['returned']} returned, "
+                          f"{data['filtered_out']} filtered out, {data['duplicates_removed']} duplicates removed, "
+                          f"{data['unique']} unique in window; "
+                          f"{data['cross_window_duplicates_removed']} overlaps with earlier results, "
+                          f"{data['limit_removed']} over limit, {data['kept']} kept overall", flush=True)
+                    for reason, count in data["filter_reasons"].items():
+                        print(f"  - Filtered {count}: {reason}", flush=True)
             elif data.get("type") == "answer_section":
                 print(data["text"], end="", flush=True)
                 streamed_answer = True

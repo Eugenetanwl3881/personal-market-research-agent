@@ -1,5 +1,6 @@
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
+from langchain_core.runnables import RunnableConfig
 
 from .answer import create_model, write_market_answer
 from .calculations import calculate_share_cost
@@ -90,10 +91,10 @@ def select_tools(state: MarketResearchState) -> dict:
     return {**_complete(state, "select_tools"), **select_market_tools(state, create_model)}
 
 
-def execute_tools(state: MarketResearchState) -> dict:
+def execute_tools(state: MarketResearchState, config: RunnableConfig) -> dict:
     """Execute validated calls and return structured quote/news state."""
     return {**_complete(state, "execute_tools"),
-            **execute_market_tools(state, get_stream_writer())}
+            **execute_market_tools(state, get_stream_writer(), config=config)}
 
 
 def route_after_tool_selection(state: MarketResearchState) -> str:

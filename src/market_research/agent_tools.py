@@ -82,7 +82,7 @@ def select_market_tools(state: dict, model_factory: Callable[[], Any]) -> dict:
     return {"tool_messages": [*messages, response], "tool_rounds": rounds + 1}
 
 
-def execute_market_tools(state: dict, emit: Callable[[dict], None]) -> dict:
+def execute_market_tools(state: dict, emit: Callable[[dict], None], *, config: dict | None = None) -> dict:
     """Validate the allowlist/scope, execute sequentially, and retain partial data."""
     messages = list(state["tool_messages"])
     quotes = dict(state.get("quote", {}))
@@ -123,7 +123,12 @@ def execute_market_tools(state: dict, emit: Callable[[dict], None]) -> dict:
                     raise ValueError("Market news is not pending in the validated request.")
                 news_attempted = True
                 try:
-                    evidence = tool.invoke(args)
+                    evidence = tool.invoke(args, config={**(config or {}), "configurable": {
+                        **(config or {}).get("configurable", {}),
+                        "news_diagnostics": lambda report: emit({
+                            "type": "news_search", "tool_call_id": call["id"], **report,
+                        }),
+                    }})
                 except Exception as exc:
                     news_status = "error"
                     raise RuntimeError(f"Could not retrieve market news: {exc}") from exc
@@ -138,7 +143,10 @@ def execute_market_tools(state: dict, emit: Callable[[dict], None]) -> dict:
             content=json.dumps(payload, ensure_ascii=False), name=name,
             tool_call_id=call["id"], status=payload["status"],
         ))
-        emit({"type": "tool_result", "name": name, "status": payload["status"], "tool_call_id": call["id"]})
+        event = {"type": "tool_result", "name": name, "status": payload["status"], "tool_call_id": call["id"]}
+        if "news_status" in payload:
+            event.update(news_status=payload["news_status"], article_count=len(payload["news"]))
+        emit(event)
     return {"tool_messages": messages, "tool_call_count": count,
             "quote": quotes, "quote_attempted": attempted,
             "news": news, "news_status": news_status, "news_attempted": news_attempted,

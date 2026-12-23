@@ -8,6 +8,10 @@
 - Multi-ticker latest-close retrieval through Yahoo Finance.
 - Freshness, trading-date, retrieval-time, currency, and source metadata for quotes.
 - Company news retrieval through Tavily's news topic with a day-to-week fallback.
+- Streamed per-window news search counts, page rejection reasons, within-window
+  and cross-window duplicate counts, cap removals, and final totals. Failed
+  requests are distinguished from empty results; diagnostics stay out of model
+  evidence and require no additional API calls.
 - Raw provider publication dates preserved alongside separate retrieval times,
   readable UTC date display, elapsed-age freshness checks, and uncertainty notes
   for missing/malformed/date-only/timezone-free or future dates. Labels reach
