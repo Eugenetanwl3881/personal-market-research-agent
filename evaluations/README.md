@@ -1,5 +1,41 @@
 # Retrieval evaluation
 
+## News ranking
+
+`news_ranking_cases.json` is a separate versioned synthetic development set.
+Frozen queries, retrieval timestamps, and candidate records eliminate API and
+clock variation. Labels specify preferred article pairs and required inclusions
+or exclusions from the selected five. Cases cover topic versus recency, title
+versus excerpt matches, uncertain/future dates, selection before capping, stable
+ties, upstream filtering/deduplication, and an explicit company-name collision.
+
+```bash
+python -m market_research.evaluate_news_ranking
+python -m market_research.evaluate_news_ranking --output evaluations/results/news_ranking_experiment.json
+```
+
+The evaluator applies the existing page filters and deduplication to the frozen
+pool, then compares provider order and ranked order on the same surviving records.
+For each order it checks every preferred pair and top-five selection constraint.
+A case passes only when all its checks pass. Per-case outputs retain expected
+labels, complete candidate data, actual orders/selections, pair outcomes, and
+score components. The report includes dataset and ranking/filter/dedup/freshness
+code hashes. Invalid IDs, missing references, contradictory selections, and
+timezone-free evaluation retrieval timestamps are rejected.
+
+Initial results: provider order 2/9, ranked order 8/9. The case
+`known_company_alias_limitation` intentionally remains a measured failure: an
+unrelated AAPL company can match the query words more closely than Apple.
+An evaluation with any failing case saves its report and exits with status 1;
+unit tests preserve this known result rather than hiding the failure or tuning
+the weights to force a pass. This is a development baseline, not an independent
+holdout or a production quality estimate. No model/provider requests are made.
+Actual search candidate recall, factual summaries, issuer identity, and publisher
+quality need separate evaluation. Human review and unseen real examples remain
+necessary before claiming general improvement.
+
+## Document retrieval
+
 `retrieval_cases.json` is a manually labelled evaluation set of twenty-three questions
 for Apple, Microsoft, and methodology documents. It is outside `knowledge/` so questions and expected
 answers cannot accidentally become retrieval evidence.

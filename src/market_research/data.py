@@ -12,6 +12,7 @@ from tavily import TavilyClient
 from .news_filters import news_result_rejection_reason
 from .news_dedup import deduplicate_news_results
 from .news_freshness import news_date_metadata
+from .news_ranking import QUERY_WEIGHT, RECENCY_WEIGHT, news_ranking_details, rank_news_results
 
 load_dotenv()
 
@@ -169,7 +170,7 @@ def search_market_news(query: str, *, on_diagnostic: Callable[[dict], None] | No
             else:
                 reasons[reason] += 1
         unique = deduplicate_news_results(candidates)
-        # Daily evidence retains priority; count overlap before applying the cap.
+        # Deduplicate the whole pool before ranking and final selection.
         combined = deduplicate_news_results([*results, *unique])
         report = {
             "phase": "window", "status": "success", "window": window,
@@ -179,12 +180,25 @@ def search_market_news(query: str, *, on_diagnostic: Callable[[dict], None] | No
             "cross_window_duplicates_removed": len(results) + len(unique) - len(combined),
             "limit_removed": max(0, len(combined) - 5), "kept": min(5, len(combined)),
         }
-        results = combined[:5]
+        results = combined
         reports.append(report)
         if on_diagnostic:
             on_diagnostic(report)
         if len(results) >= 2:
             break
+    retrieved_at = datetime.now(timezone.utc).isoformat()
+    ranked = rank_news_results(results, query, retrieved_at)
+    if on_diagnostic:
+        on_diagnostic({
+            "phase": "ranking", "status": "success", "query": query,
+            "retrieved_at": retrieved_at, "candidate_count": len(ranked),
+            "selection_limit": 5, "query_weight": QUERY_WEIGHT, "recency_weight": RECENCY_WEIGHT,
+            "articles": [{"rank": index + 1, "title": article.get("title", ""),
+                          "url": article.get("url", ""), "selected": index < 5,
+                          **news_ranking_details(article, query, retrieved_at)}
+                         for index, article in enumerate(ranked)],
+        })
+    results = ranked[:5]
     if on_diagnostic:
         on_diagnostic({
             "phase": "summary", "status": "success", "query": search_query,
@@ -196,7 +210,6 @@ def search_market_news(query: str, *, on_diagnostic: Callable[[dict], None] | No
             "kept": len(results), "fallback_used": len(reports) > 1,
         })
 
-    retrieved_at = datetime.now(timezone.utc).isoformat()
     news = []
     for result in results:
         url = result.get("url", "")

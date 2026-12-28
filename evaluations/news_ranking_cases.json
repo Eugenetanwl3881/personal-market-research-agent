@@ -1,0 +1,361 @@
+{
+  "version": 1,
+  "description": "Synthetic AI-assisted development cases comparing provider order with deterministic ranking. Not independently reviewed or a production accuracy estimate. Includes an explicit identity limitation.",
+  "cases": [
+    {
+      "id": "topic_over_unrelated_recency",
+      "query": "Apple earnings",
+      "retrieved_at": "2026-12-23T12:00:00Z",
+      "candidates": [
+        {
+          "id": "unrelated",
+          "title": "Microsoft cloud service",
+          "content": "Microsoft outlined the rollout",
+          "published_date": "2026-12-23T11:00:00Z",
+          "url": "https://example.com/articles/unrelated"
+        },
+        {
+          "id": "topic",
+          "title": "Apple earnings report",
+          "content": "Apple earnings figures and commentary",
+          "published_date": "2026-12-18T11:00:00Z",
+          "url": "https://example.com/articles/topic"
+        }
+      ],
+      "preferred_pairs": [
+        [
+          "topic",
+          "unrelated"
+        ]
+      ],
+      "must_select": [],
+      "must_exclude": [],
+      "rationale": "A topical older report should outrank a fresh article about another subject."
+    },
+    {
+      "id": "equally_topical_dates",
+      "query": "Microsoft Azure outage",
+      "retrieved_at": "2026-12-23T12:00:00Z",
+      "candidates": [
+        {
+          "id": "unknown",
+          "title": "Microsoft Azure outage",
+          "content": "Microsoft Azure outage investigation",
+          "published_date": null,
+          "url": "https://example.com/articles/unknown"
+        },
+        {
+          "id": "old",
+          "title": "Microsoft Azure outage",
+          "content": "Microsoft Azure outage investigation",
+          "published_date": "2026-12-20T11:00:00Z",
+          "url": "https://example.com/articles/old"
+        },
+        {
+          "id": "new",
+          "title": "Microsoft Azure outage",
+          "content": "Microsoft Azure outage investigation",
+          "published_date": "2026-12-23T11:00:00Z",
+          "url": "https://example.com/articles/new"
+        }
+      ],
+      "preferred_pairs": [
+        [
+          "new",
+          "old"
+        ],
+        [
+          "old",
+          "unknown"
+        ]
+      ],
+      "must_select": [],
+      "must_exclude": [],
+      "rationale": "Dates distinguish equally topical reports; snippets are short enough not to trigger text deduplication."
+    },
+    {
+      "id": "title_over_excerpt",
+      "query": "Nvidia earnings",
+      "retrieved_at": "2026-12-23T12:00:00Z",
+      "candidates": [
+        {
+          "id": "excerpt",
+          "title": "Semiconductor roundup",
+          "content": "Nvidia earnings",
+          "published_date": null,
+          "url": "https://example.com/articles/excerpt"
+        },
+        {
+          "id": "headline",
+          "title": "Nvidia earnings",
+          "content": "Company results",
+          "published_date": null,
+          "url": "https://example.com/articles/headline"
+        }
+      ],
+      "preferred_pairs": [
+        [
+          "headline",
+          "excerpt"
+        ]
+      ],
+      "must_select": [],
+      "must_exclude": [],
+      "rationale": "Direct headline matches receive greater preference than an excerpt-only mention."
+    },
+    {
+      "id": "future_no_boost",
+      "query": "Autodesk earnings",
+      "retrieved_at": "2026-12-23T12:00:00Z",
+      "candidates": [
+        {
+          "id": "future",
+          "title": "Autodesk earnings",
+          "content": "Autodesk earnings",
+          "published_date": "2026-12-24T11:00:00Z",
+          "url": "https://example.com/articles/future"
+        },
+        {
+          "id": "dated",
+          "title": "Autodesk earnings",
+          "content": "Autodesk earnings",
+          "published_date": "2026-12-23T11:00:00Z",
+          "url": "https://example.com/articles/dated"
+        }
+      ],
+      "preferred_pairs": [
+        [
+          "dated",
+          "future"
+        ]
+      ],
+      "must_select": [],
+      "must_exclude": [],
+      "rationale": "A future timestamp should not receive a freshness boost."
+    },
+    {
+      "id": "uncertain_dates",
+      "query": "Apple revenue",
+      "retrieved_at": "2026-12-23T12:00:00Z",
+      "candidates": [
+        {
+          "id": "date_only",
+          "title": "Apple revenue",
+          "content": "Apple revenue",
+          "published_date": "2026-12-23",
+          "url": "https://example.com/articles/date_only"
+        },
+        {
+          "id": "bad",
+          "title": "Apple revenue",
+          "content": "Apple revenue",
+          "published_date": "unparseable",
+          "url": "https://example.com/articles/bad"
+        },
+        {
+          "id": "naive",
+          "title": "Apple revenue",
+          "content": "Apple revenue",
+          "published_date": "2026-12-23T11:00:00",
+          "url": "https://example.com/articles/naive"
+        },
+        {
+          "id": "dated",
+          "title": "Apple revenue",
+          "content": "Apple revenue",
+          "published_date": "2026-12-22T11:00:00Z",
+          "url": "https://example.com/articles/dated"
+        }
+      ],
+      "preferred_pairs": [
+        [
+          "dated",
+          "date_only"
+        ],
+        [
+          "dated",
+          "bad"
+        ],
+        [
+          "dated",
+          "naive"
+        ]
+      ],
+      "must_select": [],
+      "must_exclude": [],
+      "rationale": "Do not invent freshness from date-only, malformed, or timezone-free values."
+    },
+    {
+      "id": "rank_before_five_cap",
+      "query": "Apple earnings",
+      "retrieved_at": "2026-12-23T12:00:00Z",
+      "candidates": [
+        {
+          "id": "generic0",
+          "title": "General roundup 0",
+          "content": "",
+          "published_date": null,
+          "url": "https://example.com/articles/generic0"
+        },
+        {
+          "id": "generic1",
+          "title": "General roundup 1",
+          "content": "",
+          "published_date": null,
+          "url": "https://example.com/articles/generic1"
+        },
+        {
+          "id": "generic2",
+          "title": "General roundup 2",
+          "content": "",
+          "published_date": null,
+          "url": "https://example.com/articles/generic2"
+        },
+        {
+          "id": "generic3",
+          "title": "General roundup 3",
+          "content": "",
+          "published_date": null,
+          "url": "https://example.com/articles/generic3"
+        },
+        {
+          "id": "generic4",
+          "title": "General roundup 4",
+          "content": "",
+          "published_date": null,
+          "url": "https://example.com/articles/generic4"
+        },
+        {
+          "id": "sixth",
+          "title": "Apple earnings",
+          "content": "Apple earnings report",
+          "published_date": null,
+          "url": "https://example.com/articles/sixth"
+        }
+      ],
+      "preferred_pairs": [
+        [
+          "sixth",
+          "generic0"
+        ]
+      ],
+      "must_select": [
+        "sixth"
+      ],
+      "must_exclude": [
+        "generic4"
+      ],
+      "rationale": "The sixth candidate must be considered before selecting five."
+    },
+    {
+      "id": "upstream_filter_and_dedup",
+      "query": "Apple earnings",
+      "retrieved_at": "2026-12-23T12:00:00Z",
+      "candidates": [
+        {
+          "id": "quote",
+          "title": "Apple earnings overview",
+          "content": "",
+          "published_date": null,
+          "url": "https://finance.yahoo.com/quote/AAPL"
+        },
+        {
+          "id": "original",
+          "title": "Apple earnings",
+          "content": "Apple earnings report",
+          "published_date": null,
+          "url": "https://example.com/articles/original"
+        },
+        {
+          "id": "copy",
+          "title": "Apple earnings",
+          "content": "Apple earnings report",
+          "published_date": null,
+          "url": "https://example.com/articles/original?utm_source=email"
+        },
+        {
+          "id": "distinct",
+          "title": "Apple announces services",
+          "content": "A distinct event",
+          "published_date": null,
+          "url": "https://example.com/articles/distinct"
+        }
+      ],
+      "preferred_pairs": [
+        [
+          "original",
+          "distinct"
+        ]
+      ],
+      "must_select": [
+        "original",
+        "distinct"
+      ],
+      "must_exclude": [
+        "quote",
+        "copy"
+      ],
+      "rationale": "Ranking must operate on filtered, unique candidates and retain distinct reporting."
+    },
+    {
+      "id": "stable_ties",
+      "query": "Apple earnings",
+      "retrieved_at": "2026-12-23T12:00:00Z",
+      "candidates": [
+        {
+          "id": "first",
+          "title": "General report one",
+          "content": "",
+          "published_date": null,
+          "url": "https://example.com/articles/first"
+        },
+        {
+          "id": "second",
+          "title": "General report two",
+          "content": "",
+          "published_date": null,
+          "url": "https://example.com/articles/second"
+        }
+      ],
+      "preferred_pairs": [
+        [
+          "first",
+          "second"
+        ]
+      ],
+      "must_select": [],
+      "must_exclude": [],
+      "rationale": "Equal scores preserve original provider order."
+    },
+    {
+      "id": "known_company_alias_limitation",
+      "query": "AAPL",
+      "retrieved_at": "2026-12-23T12:00:00Z",
+      "candidates": [
+        {
+          "id": "wrong",
+          "title": "AAPL Consulting Engineers LLC reports earnings",
+          "content": "AAPL outlined its business plans",
+          "published_date": "2026-12-23T11:00:00Z",
+          "url": "https://example.com/articles/wrong"
+        },
+        {
+          "id": "right",
+          "title": "Apple announces new services",
+          "content": "Apple Inc. outlined the launch",
+          "published_date": "2026-12-23T11:00:00Z",
+          "url": "https://example.com/articles/right"
+        }
+      ],
+      "preferred_pairs": [
+        [
+          "right",
+          "wrong"
+        ]
+      ],
+      "must_select": [],
+      "must_exclude": [],
+      "rationale": "Known limitation: lexical AAPL matching cannot identify Apple without entity resolution. Preserve this failure."
+    }
+  ]
+}

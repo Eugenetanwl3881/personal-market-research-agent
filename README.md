@@ -192,8 +192,9 @@ Both search windows use `topic="news"`, `search_depth="basic"`, and at most five
 results. The first search uses `time_range="day"`; fewer than two unique suitable
 results after page filtering and deduplication triggers a `week` search with the
 same query and settings. Daily candidates are combined with the filtered weekly
-candidates, deduplicated again, and limited to five articles. Daily results keep
-priority even when weekly results exist. Automatic parameter selection, generated answers, and raw
+candidates, deduplicated again, ranked, and then limited to five articles. Daily
+copies retain priority during deduplication; unique weekly articles can outrank
+daily ones. Equal ranking scores preserve input order. Automatic parameter selection, generated answers, and raw
 article content are disabled. Publication dates are requested explicitly;
 `filter_by_published_date=False` retains undated sources, whose dates remain
 unknown. Tavily dates are estimates and can reflect updates rather than original
@@ -208,7 +209,9 @@ days), or `older_than_week`. Times later than retrieval are `future_date`.
 Missing, malformed, date-only, and timezone-free publication values have
 `freshness_status="unknown"` with a reason; no time or timezone is guessed.
 Date-only values remain visible as dates. All these results remain eligible:
-freshness checks label uncertainty rather than filtering or ranking articles.
+freshness checks label uncertainty rather than filtering articles. The ranker
+uses parseable timestamps with known time zones as a recency preference, not proof
+of date accuracy.
 Sources show publication/update estimates, retrieval times, freshness labels,
 and notes; uncertain, future-dated, and older items are flagged under Data
 limitations. The news model receives the same metadata and must not infer that
@@ -235,6 +238,41 @@ on `search_market_news`, passed through runtime tool configuration and the graph
 existing custom stream. They do not enter model evidence, add API calls, or persist
 raw search responses. Direct Python callers can collect reports using
 `search_market_news("AAPL", on_diagnostic=reports.append)` with `reports = []`.
+
+`news_ranking.py` orders the filtered, deduplicated pool before the five-article
+cap. It uses a simple documented development baseline:
+
+```text
+query coverage = (2 × title term matches + excerpt term matches) / (3 × query terms)
+recency = max(0, 1 − elapsed seconds / seven days)
+score = 0.8 × query coverage + 0.2 × recency
+```
+
+Query terms are distinct normalized words from the tool's original news query;
+generic terms such as `latest`, `news`, and `company` are excluded. Matching is
+lexical, without company aliases, stemming, synonyms, or entity resolution.
+Unknown, malformed, date-only, timezone-free, future, and older-than-week dates
+receive no recency boost. Stable ties preserve provider order. Publisher quality
+is not scored, and a high score is not evidence of factual correctness or correct
+company identity. Ranking does not fetch more pages or add model calls. Each
+search window still requests at most five results, and the existing sparse-day
+fallback policy is unchanged; ranking cannot recover candidates never retrieved.
+
+The CLI's ranking event shows candidate count, per-article score components, and
+which candidates survive the cap. These diagnostics stay outside model evidence.
+Run the fixed, synthetic ranking comparison with no APIs:
+
+```bash
+python -m market_research.evaluate_news_ranking
+```
+
+The initial nine development cases improve from 2/9 passing under provider order
+to 8/9 under ranking. The retained failure is an AAPL company-name collision:
+keyword overlap alone cannot resolve issuer identity. The evaluation deliberately
+exits with status 1 while a labelled case fails. Results and baseline comparisons
+are saved under `evaluations/results/`; use `--output` to preserve an experiment.
+These AI-assisted cases were written alongside the rules and are not independent
+production accuracy estimates. See `evaluations/README.md` for evaluation scope.
 
 Before formatting evidence, deterministic checks exclude missing/invalid links,
 pages with neither a title nor an excerpt, publisher home pages, common search/news

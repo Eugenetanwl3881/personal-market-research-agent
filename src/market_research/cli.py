@@ -41,6 +41,14 @@ def main() -> None:
             elif data.get("type") == "news_search":
                 if data["status"] == "error":
                     print(f"- News search [{data['window']}]: failed ({data['error_type']})", flush=True)
+                elif data["phase"] == "ranking":
+                    print(f"- News ranking: {data['candidate_count']} candidates; "
+                          f"{data['query_weight']:.0%} query coverage, {data['recency_weight']:.0%} recency", flush=True)
+                    for article in data["articles"]:
+                        label = "selected" if article["selected"] else "over limit"
+                        print(f"  - Rank {article['rank']} ({label}): score {article['score']:.3f}, "
+                              f"query {article['query_coverage']:.3f}, recency {article['recency']:.3f} "
+                              f"— {json.dumps(article['title'], ensure_ascii=False)}", flush=True)
                 elif data["phase"] == "summary":
                     print(f"- News search total: {data['returned']} returned, "
                           f"{data['filtered_out']} filtered out, {data['duplicates_removed']} duplicates removed, "

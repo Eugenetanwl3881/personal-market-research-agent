@@ -120,7 +120,8 @@ def test_news_diagnostics_count_rejections_and_duplicates_across_windows(tavily_
     ])
     reports = []
     articles = data.search_market_news("Apple AAPL", on_diagnostic=reports.append)
-    day, week, total = reports
+    day, week, ranking, total = reports
+    assert ranking["phase"] == "ranking" and ranking["candidate_count"] == 2
     assert day == {
         "phase": "window", "status": "success", "window": "day",
         "query": "Apple AAPL recent company news", "returned": 4, "filtered_out": 2,
@@ -192,7 +193,7 @@ def test_diagnostics_flow_through_real_graph_without_entering_model_evidence(tav
     updates = list(build_graph().stream({"question": "What is the latest news about Apple?"},
                                        stream_mode=["updates", "custom"]))
     events = [event for mode, event in updates if mode == "custom"]
-    assert [event["phase"] for event in events if event["type"] == "news_search"] == ["window", "window", "summary"]
+    assert [event["phase"] for event in events if event["type"] == "news_search"] == ["window", "window", "ranking", "summary"]
     result = next(event for event in events if event["type"] == "tool_result")
     assert result["status"] == "success" and result["news_status"] == "no_results" and result["article_count"] == 0
     payload = json.loads(observed[0]["tool_messages"][-1].content)
@@ -268,7 +269,7 @@ def test_identical_daily_headlines_count_as_one_candidate(tavily_search):
     assert len(calls) == 2
 
 
-def test_combined_results_preserve_daily_priority_and_five_article_cap(tavily_search):
+def test_tied_results_preserve_provider_order_and_five_article_cap(tavily_search):
     _, responses = tavily_search
     daily = {"title": "Daily announcement", "url": "https://example.com/daily"}
     weekly = [{"title": f"Weekly story {index}", "url": f"https://example.com/weekly/{index}"}
@@ -276,6 +277,25 @@ def test_combined_results_preserve_daily_priority_and_five_article_cap(tavily_se
     responses.extend([[daily], weekly])
     articles = data.search_market_news("AAPL")
     assert [item["url"] for item in articles] == [daily["url"], *[item["url"] for item in weekly[:4]]]
+
+
+def test_ranking_before_cap_allows_sixth_candidate_to_replace_daily_result(tavily_search):
+    _, responses = tavily_search
+    responses.extend([
+        [{"title": "General market update", "url": "https://example.com/daily"}],
+        [*[{"title": f"Weekly story {index}", "url": f"https://example.com/weekly/{index}"} for index in range(4)],
+         {"title": "Apple AAPL earnings", "url": "https://example.com/relevant", "content": "Apple AAPL earnings announcement"}],
+    ])
+    reports = []
+    articles = data.search_market_news("Apple AAPL earnings", on_diagnostic=reports.append)
+    assert articles[0]["url"] == "https://example.com/relevant"
+    assert len(articles) == 5
+    ranking = next(report for report in reports if report["phase"] == "ranking")
+    assert ranking["candidate_count"] == 6
+    assert ranking["articles"][0]["selected"] is True
+    assert ranking["articles"][-1]["selected"] is False
+    assert reports[-1]["limit_removed"] == 1
+    assert reports[-1]["returned"] == reports[-1]["filtered_out"] + reports[-1]["duplicates_removed"] + reports[-1]["limit_removed"] + reports[-1]["kept"]
 
 
 def test_tavily_company_profiles_never_reach_news_tool_evidence(tavily_search):

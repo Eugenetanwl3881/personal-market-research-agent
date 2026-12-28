@@ -9,6 +9,9 @@ from market_research import cli
 
 def test_cli_displays_search_counts_reasons_and_summary(monkeypatch, capsys):
     events = [
+        {"type": "news_search", "phase": "ranking", "status": "success", "candidate_count": 1,
+         "query_weight": 0.8, "recency_weight": 0.2, "articles": [{"rank": 1, "selected": True,
+         "score": 0.9, "query_coverage": 1.0, "recency": 0.5, "title": "Article title"}]},
         {"type": "news_search", "phase": "window", "status": "success", "window": "day",
          "returned": 5, "filtered_out": 3, "duplicates_removed": 1, "unique": 1,
          "cross_window_duplicates_removed": 0, "limit_removed": 0, "kept": 1,
@@ -35,6 +38,8 @@ def test_cli_displays_search_counts_reasons_and_summary(monkeypatch, capsys):
     assert "week fallback: yes" in output
     assert "market_news (success, ok, 1 articles)" in output
     assert "Final answer:\nDone" in output
+    assert "News ranking: 1 candidates; 80% query coverage, 20% recency" in output
+    assert 'Rank 1 (selected): score 0.900, query 1.000, recency 0.500' in output
 
 
 @pytest.mark.parametrize("failed", [False, True])

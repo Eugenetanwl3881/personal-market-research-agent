@@ -8,6 +8,14 @@
 - Multi-ticker latest-close retrieval through Yahoo Finance.
 - Freshness, trading-date, retrieval-time, currency, and source metadata for quotes.
 - Company news retrieval through Tavily's news topic with a day-to-week fallback.
+- News ranked before the five-item cap using lexical query coverage (80%) and
+  seven-day recency (20%), stable ties, and streamed score breakdowns. No company
+  alias catalog or publisher-quality score is used. Unknown/future dates get no
+  recency boost; ranking does not verify issuer identity.
+- Nine fixed synthetic ranking evaluation cases compare provider order and
+  ranked selection, saving scores, labels, orders, selections, and code/dataset
+  hashes. Development results: 2/9 versus 8/9; a known company-collision failure
+  remains visible and independent holdout review is pending.
 - Streamed per-window news search counts, page rejection reasons, within-window
   and cross-window duplicate counts, cap removals, and final totals. Failed
   requests are distinguished from empty results; diagnostics stay out of model
@@ -25,7 +33,7 @@
 - News deduplication by normalized URL, substantial matching headlines, and
   high-overlap excerpts with related headlines. Unique-candidate counts drive
   the week fallback; combined daily/weekly results retain first-source metadata
-  and daily priority, capped at five articles. Text checks preserve differing
+  before ranking and the five-article cap. Text checks preserve differing
   known publication days, figures, and checked negations.
 - Deterministic share-cost calculation.
 - Guardrails and partial-answer fallbacks.
