@@ -42,6 +42,9 @@ def tavily_search(monkeypatch):
 
     monkeypatch.setenv("TAVILY_API_KEY", "test-key")
     monkeypatch.setattr(data, "TavilyClient", Client)
+    def unavailable_identity(ticker):
+        raise RuntimeError("Identity lookup disabled in this mock search fixture")
+    monkeypatch.setattr(data, "get_company_identity", unavailable_identity)
     return calls, responses
 
 
@@ -106,6 +109,78 @@ def test_news_provider_failure_is_not_misreported_as_empty_results(tavily_search
     with pytest.raises(RuntimeError, match="Tavily unavailable"):
         data.search_market_news("AAPL")
     assert len(calls) == 1
+
+
+def test_identity_name_is_used_for_both_search_windows_and_ranking(tavily_search, monkeypatch):
+    calls, responses = tavily_search
+    lookups = []
+
+    def lookup(ticker):
+        lookups.append(ticker)
+        return {"ticker": ticker, "company_name": "Apple Inc."}
+
+    monkeypatch.setattr(data, "get_company_identity", lookup)
+    responses.extend([
+        [{"title": "AAPL Consulting Engineers LLC earnings", "url": "https://example.com/unrelated"}],
+        [{"title": "Apple earnings", "content": "Apple earnings report", "url": "https://example.com/apple"}],
+    ])
+    reports = []
+    articles = data.search_market_news("Apple AAPL earnings", tickers=["AAPL", "aapl"], on_diagnostic=reports.append)
+    assert lookups == ["AAPL"]
+    assert [call["query"] for call in calls] == ["Apple earnings recent company news"] * 2
+    assert [call["time_range"] for call in calls] == ["day", "week"]
+    ranking = next(report for report in reports if report["phase"] == "ranking")
+    assert ranking["query"] == "Apple earnings"
+    assert ranking["articles"][0]["query_terms"] == ["apple", "earnings"]
+    assert articles[0]["url"] == "https://example.com/apple"
+    assert reports[0]["phase"] == "identity" and reports[0]["company_name"] == "Apple Inc."
+
+
+def test_identity_failure_falls_back_without_preventing_news(tavily_search):
+    calls, responses = tavily_search
+    responses.append([
+        {"title": "AAPL earnings", "url": "https://example.com/earnings"},
+        {"title": "AAPL services", "url": "https://example.com/services"},
+    ])
+    reports = []
+    assert len(data.search_market_news("AAPL", tickers=["AAPL"], on_diagnostic=reports.append)) == 2
+    assert calls[0]["query"] == "AAPL recent company news"
+    assert reports[0]["status"] == "unavailable"
+    assert reports[-1]["kept"] == 2
+
+
+def test_partial_identity_lookup_keeps_unresolved_ticker_and_resolves_multiple_companies(tavily_search, monkeypatch):
+    calls, responses = tavily_search
+    lookups = []
+
+    def lookup(ticker):
+        lookups.append(ticker)
+        if ticker == "FAIL":
+            raise ValueError("No provider name")
+        return {"ticker": ticker, "company_name": {"AAPL": "Apple Inc.", "QZX": "Acme Robotics Corporation"}[ticker]}
+
+    monkeypatch.setattr(data, "get_company_identity", lookup)
+    responses.extend([[], []])
+    data.search_market_news("AAPL QZX FAIL earnings", tickers=["AAPL", "QZX", "FAIL"])
+    assert lookups == ["AAPL", "QZX", "FAIL"]
+    assert all(call["query"] == "Apple Acme Robotics FAIL earnings recent company news" for call in calls)
+
+
+def test_runtime_parsed_ticker_scope_drives_identity_lookup_through_graph_tool(tavily_search, monkeypatch):
+    from langchain_core.messages import AIMessage
+    from market_research.agent_tools import execute_market_tools
+
+    monkeypatch.setattr(data, "get_company_identity", lambda ticker: {"ticker": ticker, "company_name": "Acme Robotics Corporation"})
+    calls, responses = tavily_search
+    responses.extend([[], []])
+    events = []
+    result = execute_market_tools({"needs_news": True, "ticker": ["QZX"], "tool_messages": [AIMessage(
+        content="", tool_calls=[{"name": "market_news", "args": {"query": "QZX earnings"}, "id": "news-1"}],
+    )]}, events.append)
+    assert calls[0]["query"] == "Acme Robotics earnings recent company news"
+    assert result["news_status"] == "no_results" and result["errors"] == []
+    assert any(event.get("phase") == "identity" and event["ticker"] == "QZX" for event in events)
+    assert set(tools.market_news.args_schema.model_fields) == {"query"}
 
 
 def test_news_diagnostics_count_rejections_and_duplicates_across_windows(tavily_search):
@@ -193,7 +268,7 @@ def test_diagnostics_flow_through_real_graph_without_entering_model_evidence(tav
     updates = list(build_graph().stream({"question": "What is the latest news about Apple?"},
                                        stream_mode=["updates", "custom"]))
     events = [event for mode, event in updates if mode == "custom"]
-    assert [event["phase"] for event in events if event["type"] == "news_search"] == ["window", "window", "ranking", "summary"]
+    assert [event["phase"] for event in events if event["type"] == "news_search"] == ["identity", "window", "window", "ranking", "summary"]
     result = next(event for event in events if event["type"] == "tool_result")
     assert result["status"] == "success" and result["news_status"] == "no_results" and result["article_count"] == 0
     payload = json.loads(observed[0]["tool_messages"][-1].content)

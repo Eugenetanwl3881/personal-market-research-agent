@@ -182,11 +182,39 @@ python -m market_research.cli "Compare AAPL and MSFT prices."
 
 Running `market-research` with no question starts an interactive prompt.
 
-News queries are normalized by Python before reaching Tavily. For example,
-`AAPL` becomes `AAPL recent company news`; `Apple AAPL earnings` keeps the
-earnings topic and adds the missing recent-news terms. Queries that already
-contain those terms are not expanded again. This does not resolve ticker/company
-identity; the selector is instructed to include a company name when known.
+News queries are prepared by Python before reaching Tavily. In the main graph,
+parsed tickers are supplied as runtime tool configuration. For each unique ticker,
+`get_company_identity()` calls Yahoo Finance through `yfinance.Ticker.get_info()`
+and returns the available company name, short name, website, exchange, source,
+and retrieval time. A returned symbol must match the requested ticker when present;
+missing names and provider errors are handled without guessing a company name.
+
+Successful names replace ticker tokens in the news query. For example, with a
+provider identity of `AAPL → Apple Inc.`, both `AAPL earnings` and
+`Apple AAPL earnings` become `Apple earnings recent company news`. Generic trailing
+legal suffixes are removed for search readability; no per-company alias catalog
+is maintained. Company names and tickers are not joined with mandatory Boolean
+conditions. Topic wording, unresolved tickers, and multiple requested companies
+are preserved. Ranking uses the same name-based query so it can match an Apple
+headline even when that headline omits AAPL. No article identity filter is added:
+better query targeting and lexical ranking do not prove issuer relevance.
+
+The CLI shows resolved names, lookup failures, and the final Tavily query.
+Lookup failures retain original terms and allow news retrieval to proceed.
+Each unique ticker is resolved once per search invocation, shared by the day and
+week searches. There is no cross-run cache yet; this adds provider requests and
+latency but no additional model calls. Direct Python callers must supply ticker
+scope explicitly, e.g. `search_market_news("AAPL earnings", tickers=["AAPL"])`.
+Without ticker scope, the original query-enrichment behavior is retained; arbitrary
+uppercase words are never guessed to be tickers. The standalone tool demo has no
+parsed scope and retains that behavior too.
+
+Company identity and query rewriting have mocked provider and integration tests.
+The original nine-case ranking evaluation remains unchanged: it tests frozen
+bare queries without identity lookup, preserving the original 8/9 limitation.
+An additional test demonstrates that the provider-name query ranks Apple above
+the unrelated AAPL company in the frozen example; this is not universal entity
+matching or an independent evaluation.
 
 Both search windows use `topic="news"`, `search_depth="basic"`, and at most five
 results. The first search uses `time_range="day"`; fewer than two unique suitable

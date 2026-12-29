@@ -39,7 +39,14 @@ def main() -> None:
                           if "news_status" in data else "")
                 print(f"- Tool result: {data['name']} ({data['status']}{detail})", flush=True)
             elif data.get("type") == "news_search":
-                if data["status"] == "error":
+                if data["phase"] == "window" and data["window"] == "day" and data.get("query"):
+                    print(f"- News query: {json.dumps(data['query'], ensure_ascii=False)}", flush=True)
+                if data["phase"] == "identity":
+                    if data["status"] == "success":
+                        print(f"- Company identity: {data['ticker']} → {json.dumps(data['company_name'], ensure_ascii=False)}", flush=True)
+                    else:
+                        print(f"- Company identity: {data['ticker']} unavailable ({data['error_type']}); preserving original query terms", flush=True)
+                elif data["status"] == "error":
                     print(f"- News search [{data['window']}]: failed ({data['error_type']})", flush=True)
                 elif data["phase"] == "ranking":
                     print(f"- News ranking: {data['candidate_count']} candidates; "

@@ -125,6 +125,7 @@ def execute_market_tools(state: dict, emit: Callable[[dict], None], *, config: d
                 try:
                     evidence = tool.invoke(args, config={**(config or {}), "configurable": {
                         **(config or {}).get("configurable", {}),
+                        "news_tickers": list(state.get("ticker", [])),
                         "news_diagnostics": lambda report: emit({
                             "type": "news_search", "tool_call_id": call["id"], **report,
                         }),

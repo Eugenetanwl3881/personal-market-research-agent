@@ -8,6 +8,10 @@
 - Multi-ticker latest-close retrieval through Yahoo Finance.
 - Freshness, trading-date, retrieval-time, currency, and source metadata for quotes.
 - Company news retrieval through Tavily's news topic with a day-to-week fallback.
+- Provider-backed company identity lookup from parsed ticker scope, with company
+  names used in search and ranking queries. Lookup failures retain original terms;
+  names are resolved once per unique ticker per search, with no cross-run cache.
+  No company-specific alias catalog or article identity filter is introduced.
 - News ranked before the five-item cap using lexical query coverage (80%) and
   seven-day recency (20%), stable ties, and streamed score breakdowns. No company
   alias catalog or publisher-quality score is used. Unknown/future dates get no
@@ -82,10 +86,13 @@
 
 ## Next improvements
 
-1. Improve news relevance and source-quality ranking.
+1. Add local run telemetry and observability: run IDs, node/model/tool durations,
+   token usage where available, and structured errors/retries. Keep raw prompts
+   and article content out of logs by default; external tracing is optional later.
 2. Expand official-filing discovery/download to other issuers and evaluate retrieval across more reports.
 3. Add clearer multi-ticker comparison output, including optional calculated differences.
-4. Add retries, timeouts, and observability for external providers.
+4. Improve news relevance, company identity caching, and source-quality ranking;
+   add provider timeouts and retry policies guided by recorded failures.
 5. Add optional Hugging Face authentication (`HF_TOKEN`) for higher rate limits
    and more reliable embedding-model downloads.
 6. Add test coverage for CLI presentation and live-stream event ordering.

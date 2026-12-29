@@ -13,6 +13,7 @@ from .news_filters import news_result_rejection_reason
 from .news_dedup import deduplicate_news_results
 from .news_freshness import news_date_metadata
 from .news_ranking import QUERY_WEIGHT, RECENCY_WEIGHT, news_ranking_details, rank_news_results
+from .company_identity import company_name_query, company_search_name, get_company_identity
 
 load_dotenv()
 
@@ -126,7 +127,8 @@ def build_market_news_query(query: str) -> str:
     return search_query
 
 
-def search_market_news(query: str, *, on_diagnostic: Callable[[dict], None] | None = None) -> list[dict]:
+def search_market_news(query: str, *, on_diagnostic: Callable[[dict], None] | None = None,
+                       tickers: list[str] | None = None) -> list[dict]:
     """Search news from the past day, widening to a week for sparse results.
 
     Date windows are provider filters, not a guarantee that every returned page
@@ -138,6 +140,21 @@ def search_market_news(query: str, *, on_diagnostic: Callable[[dict], None] | No
     if not api_key:
         raise ValueError("TAVILY_API_KEY is not configured.")
 
+    identities = []
+    for ticker in dict.fromkeys(symbol.strip().upper() for symbol in (tickers or [])):
+        try:
+            identity = get_company_identity(ticker)
+        except Exception as exc:
+            if on_diagnostic:
+                on_diagnostic({"phase": "identity", "status": "unavailable", "ticker": ticker,
+                               "error_type": type(exc).__name__})
+        else:
+            identities.append(identity)
+            if on_diagnostic:
+                on_diagnostic({"phase": "identity", "status": "success", "ticker": ticker,
+                               "company_name": identity["company_name"], "search_name": company_search_name(identity)})
+    ranking_query = company_name_query(query, identities)
+    search_query = build_market_news_query(ranking_query)
     client = TavilyClient(api_key=api_key)
     search_options = {
         "query": search_query,
@@ -187,15 +204,15 @@ def search_market_news(query: str, *, on_diagnostic: Callable[[dict], None] | No
         if len(results) >= 2:
             break
     retrieved_at = datetime.now(timezone.utc).isoformat()
-    ranked = rank_news_results(results, query, retrieved_at)
+    ranked = rank_news_results(results, ranking_query, retrieved_at)
     if on_diagnostic:
         on_diagnostic({
-            "phase": "ranking", "status": "success", "query": query,
+            "phase": "ranking", "status": "success", "query": ranking_query,
             "retrieved_at": retrieved_at, "candidate_count": len(ranked),
             "selection_limit": 5, "query_weight": QUERY_WEIGHT, "recency_weight": RECENCY_WEIGHT,
             "articles": [{"rank": index + 1, "title": article.get("title", ""),
                           "url": article.get("url", ""), "selected": index < 5,
-                          **news_ranking_details(article, query, retrieved_at)}
+                          **news_ranking_details(article, ranking_query, retrieved_at)}
                          for index, article in enumerate(ranked)],
         })
     results = ranked[:5]
