@@ -21,10 +21,15 @@ _OVERVIEW_ROUTES = (
         "dividend-history", "institutional-holdings", "real-time",
     }),
     ("cnbc.com", ("quotes",), set()),
+    ("investing.com", ("equities",), {
+        "historical-data", "financial-summary", "income-statement", "balance-sheet",
+        "cash-flow", "company-profile", "ratios", "earnings", "news", "analysis",
+        "technical", "advanced-chart",
+    }),
 )
 
 _QUOTE_OVERVIEW_TITLE = re.compile(
-    r".+\bstock price,?\s+news,?\s+quote\s*(?:&|and)\s*history"
+    r".+\bstock price,?\s+news(?:,?\s+quote\s*(?:&|and)\s*history|\s*(?:&|and)\s*analysis)"
     r"(?:\s*[-|–—].*)?",
     flags=re.IGNORECASE,
 )

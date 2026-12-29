@@ -25,6 +25,7 @@ def main() -> None:
     graph = build_graph()
     final_state = {}
     streamed_answer = False
+    model_completions = []
 
     print("Steps:")
     for mode, data in graph.stream(
@@ -32,7 +33,9 @@ def main() -> None:
         stream_mode=["updates", "custom"],
     ):
         if mode == "custom":
-            if data.get("type") == "tool_call":
+            if data.get("type") == "model_completion":
+                model_completions.append(data)
+            elif data.get("type") == "tool_call":
                 print(f"- Tool requested: {data['name']} {json.dumps(data['args'])}", flush=True)
             elif data.get("type") == "tool_result":
                 detail = (f", {data['news_status']}, {data['article_count']} articles"
@@ -87,6 +90,13 @@ def main() -> None:
         print(final_state.get("final_answer", "No final answer was produced."))
     else:
         print()
+
+    if model_completions:
+        print("\nModel completions:")
+        for completion in model_completions:
+            reason = completion["finish_reason"]
+            note = " (output limit reached; answer may be incomplete)" if reason == "length" else ""
+            print(f"- {completion['section']}: {reason}{note}")
 
     errors = final_state.get("errors", [])
     if errors:

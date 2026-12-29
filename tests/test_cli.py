@@ -9,6 +9,8 @@ from market_research import cli
 
 def test_cli_displays_search_counts_reasons_and_summary(monkeypatch, capsys):
     events = [
+        {"type": "model_completion", "section": "summary", "finish_reason": "stop"},
+        {"type": "model_completion", "section": "news", "finish_reason": "length"},
         {"type": "news_search", "phase": "identity", "status": "success", "ticker": "AAPL", "company_name": "Apple Inc."},
         {"type": "news_search", "phase": "identity", "status": "unavailable", "ticker": "QZX", "error_type": "ValueError"},
         {"type": "news_search", "phase": "ranking", "status": "success", "candidate_count": 1,
@@ -41,6 +43,9 @@ def test_cli_displays_search_counts_reasons_and_summary(monkeypatch, capsys):
     assert "week fallback: yes" in output
     assert "market_news (success, ok, 1 articles)" in output
     assert "Final answer:\nDone" in output
+    assert output.index("Model completions:") > output.index("Final answer:\nDone")
+    assert "summary: stop" in output
+    assert "news: length (output limit reached; answer may be incomplete)" in output
     assert 'News query: "Apple recent company news"' in output
     assert 'Company identity: AAPL → "Apple Inc."' in output
     assert "Company identity: QZX unavailable (ValueError); preserving original query terms" in output

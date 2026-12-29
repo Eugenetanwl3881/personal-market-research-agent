@@ -149,6 +149,27 @@ def test_identity_failure_falls_back_without_preventing_news(tavily_search):
     assert reports[-1]["kept"] == 2
 
 
+def test_palantir_query_and_overview_filtering_before_week_fallback(tavily_search, monkeypatch):
+    calls, responses = tavily_search
+    monkeypatch.setattr(data, "get_company_identity", lambda ticker: {"ticker": ticker, "company_name": "Palantir Technologies Inc."})
+    article = {"title": "Palantir announces a new contract", "url": "https://example.com/palantir-contract"}
+    responses.extend([
+        [*[{"title": "Palantir Technologies (PLTR) Stock Price, News & Analysis",
+            "url": f"https://www.marketbeat.com/instant-alerts/old-story-{index}", "content": f"Quote data {index}"}
+           for index in range(3)],
+         {"title": "PLTR - Ações Palantir Tech A | Cotação Hoje - Investing.com",
+          "url": "https://br.investing.com/equities/palantir-technologies-inc"}, article],
+        [article],
+    ])
+    reports = []
+    articles = data.search_market_news("Palantir PLTR news", tickers=["PLTR"], on_diagnostic=reports.append)
+    assert [call["query"] for call in calls] == ["Palantir Technologies news recent"] * 2
+    assert len(articles) == 1 and articles[0]["url"] == article["url"]
+    day = next(report for report in reports if report.get("window") == "day")
+    assert day["filter_reasons"] == {"stock quote overview title": 3, "stock quote or overview page": 1}
+    assert reports[-1]["fallback_used"] is True
+
+
 def test_partial_identity_lookup_keeps_unresolved_ticker_and_resolves_multiple_companies(tavily_search, monkeypatch):
     calls, responses = tavily_search
     lookups = []

@@ -193,7 +193,11 @@ Successful names replace ticker tokens in the news query. For example, with a
 provider identity of `AAPL → Apple Inc.`, both `AAPL earnings` and
 `Apple AAPL earnings` become `Apple earnings recent company news`. Generic trailing
 legal suffixes are removed for search readability; no per-company alias catalog
-is maintained. Company names and tickers are not joined with mandatory Boolean
+is maintained. Adjacent repeated names or distinctive leading name fragments are
+collapsed using the resolved name: `Palantir PLTR news` becomes
+`Palantir Technologies news recent`, rather than repeating Palantir. Common-word
+prefixes and intervening topic wording are not broadly deduplicated.
+Company names and tickers are not joined with mandatory Boolean
 conditions. Topic wording, unresolved tickers, and multiple requested companies
 are preserved. Ranking uses the same name-based query so it can match an Apple
 headline even when that headline omits AAPL. No article identity filter is added:
@@ -305,7 +309,10 @@ production accuracy estimates. See `evaluations/README.md` for evaluation scope.
 Before formatting evidence, deterministic checks exclude missing/invalid links,
 pages with neither a title nor an excerpt, publisher home pages, common search/news
 listing routes, and explicit stock overview routes on Yahoo Finance, MarketWatch,
-Nasdaq, and CNBC. Tavily `/knowledge/company/...` directory profiles are also
+Nasdaq, CNBC, and Investing.com (including localized `/equities/...` quote pages).
+Generic `Stock Price, News & Analysis` titles are rejected even when the URL
+resembles an article, because the supplied title identifies overview evidence.
+Genuine article headlines on those same publishers remain eligible. Tavily `/knowledge/company/...` directory profiles are also
 excluded, including profiles about the requested issuer: they are not news
 articles. A narrow stock-quote overview title pattern also catches that
 page type on unfamiliar routes. Publisher domains are not blocked: article paths
@@ -615,6 +622,17 @@ unchanged text. The original PDF does not need to be downloaded again.
 The loader creates one document per non-empty PDF page and preserves `page_number`, `page_count`, `source`, and `source_format` metadata. Run `market-research-index` after adding or changing a PDF. Scanned image-only PDFs are not supported yet because they require OCR.
 
 ## Output design
+
+After the answer, the CLI prints `Model completions` when the provider reports
+a finish reason for streamed summary/news generation. LangChain exposes it in
+`AIMessageChunk.response_metadata["finish_reason"]`, often on an empty terminal
+chunk. The app reads metadata before skipping empty text and sends a separate
+`model_completion` custom event; completion diagnostics are not part of the saved
+answer text. `stop` indicates normal completion, while `length` prints an output-
+limit warning because the answer may be incomplete. No automatic retry or budget
+increase is performed. Providers/mocks without this metadata produce no completion
+line. These records are currently displayed, not durably logged, so finish reasons
+from earlier runs cannot be recovered retrospectively.
 
 Python renders predictable, data-sensitive sections:
 

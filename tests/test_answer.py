@@ -5,12 +5,43 @@ import httpx
 import pytest
 
 from market_research.answer import (
+    _stream_model_text,
     _summary_prompt,
     create_model,
     prepare_news_evidence,
     prepare_reference_evidence,
     write_market_answer,
 )
+
+
+def test_stream_reads_finish_reason_from_empty_terminal_chunk(monkeypatch):
+    class Model:
+        def stream(self, prompt):
+            yield SimpleNamespace(content="Partial news text", response_metadata={})
+            yield SimpleNamespace(content="", response_metadata={"finish_reason": "length"})
+
+    monkeypatch.setattr("market_research.answer.create_model", Model)
+    events = []
+    text = _stream_model_text("News prompt", events.append, section="news")
+    assert text == "Partial news text"
+    assert events == [
+        {"type": "answer_token", "text": "Partial news text"},
+        {"type": "model_completion", "section": "news", "finish_reason": "length"},
+    ]
+
+
+def test_completion_metadata_does_not_change_saved_answer_or_text_stream(monkeypatch):
+    class Model:
+        def stream(self, prompt):
+            yield SimpleNamespace(content="Narrative.", response_metadata={})
+            yield SimpleNamespace(content="", response_metadata={"finish_reason": "stop"})
+
+    monkeypatch.setattr("market_research.answer.create_model", Model)
+    events = []
+    answer = write_market_answer({"question": "Apple news?", "needs_news": True,
+                                  "news": [{"title": "Announcement", "content": "Evidence"}]}, stream_writer=events.append)
+    assert "".join(event.get("text", "") for event in events).strip() == answer
+    assert [event["section"] for event in events if event["type"] == "model_completion"] == ["summary", "news"]
 
 
 @pytest.mark.parametrize("status,explanation", [
@@ -280,8 +311,9 @@ def test_groq_client_supports_application_request_shapes_without_network(monkeyp
                 "model": payload["model"],
                 "choices": [{"index": 0, "delta": {"content": "Works"}, "finish_reason": None}],
             }
+            terminal = {**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
             return httpx.Response(200, headers={"content-type": "text/event-stream"},
-                                  text="data: " + json.dumps(chunk) + "\n\ndata: [DONE]\n\n")
+                                  text="data: " + json.dumps(chunk) + "\n\ndata: " + json.dumps(terminal) + "\n\ndata: [DONE]\n\n")
         if payload.get("tools"):
             message = {"role": "assistant", "content": None, "tool_calls": [{
                 "id": "quote-1", "type": "function", "function": {
@@ -311,7 +343,12 @@ def test_groq_client_supports_application_request_shapes_without_network(monkeyp
         call = model.bind_tools([stock_quote]).invoke("Get AAPL's quote").tool_calls[0]
         assert call["name"] == "stock_quote"
         assert call["args"] == {"ticker": "AAPL"}
-        assert "".join(chunk.content for chunk in model.stream("Reply Works")) == "Works"
+        chunks = list(model.stream("Reply Works"))
+        assert "".join(chunk.content for chunk in chunks) == "Works"
+        assert any(chunk.response_metadata.get("finish_reason") == "stop" for chunk in chunks)
+        events = []
+        assert _stream_model_text("Reply Works", events.append, section="summary") == "Works"
+        assert events[-1] == {"type": "model_completion", "section": "summary", "finish_reason": "stop"}
     assert requests[0]["response_format"] == {"type": "json_object"}
     assert requests[1]["tools"][0]["function"]["name"] == "stock_quote"
     assert requests[2]["stream"] is True

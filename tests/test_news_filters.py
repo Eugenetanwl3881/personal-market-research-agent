@@ -52,6 +52,35 @@ def test_quote_overview_title_can_identify_an_unrecognized_route():
     assert news_result_rejection_reason(result) == "stock quote overview title"
 
 
+@pytest.mark.parametrize("url", [
+    "https://www.marketbeat.com/instant-alerts/palantir-technologies-nasdaqpltr-raised-to-strong-buy-at-truist-financial-2026-01-08",
+    "https://www.marketbeat.com/instant-alerts/palantir-technologies-nasdaqpltr-stock-rating-upgraded-by-deutsche-bank-aktiengesellschaft-2025-08-05",
+    "https://www.marketbeat.com/instant-alerts/palantir-technologies-nasdaqpltr-stock-price-down-72-heres-why-2026-04-23",
+])
+def test_article_shaped_urls_with_generic_overview_titles_are_rejected(url):
+    result = {"title": "Palantir Technologies (PLTR) Stock Price, News & Analysis", "url": url}
+    assert news_result_rejection_reason(result) == "stock quote overview title"
+
+
+@pytest.mark.parametrize("url", [
+    "https://br.investing.com/equities/palantir-technologies-inc",
+    "https://www.investing.com/equities/palantir-technologies-inc?utm_source=x",
+    "https://br.investing.com/equities/palantir-technologies-inc/financial-summary",
+])
+def test_investing_localized_quote_pages_are_rejected_by_route(url):
+    result = {"title": "PLTR - Ações Palantir Tech A | Cotação Hoje - Investing.com", "url": url}
+    assert news_result_rejection_reason(result) == "stock quote or overview page"
+
+
+@pytest.mark.parametrize("title,url", [
+    ("Palantir upgraded to strong buy at Truist", "https://www.marketbeat.com/instant-alerts/palantir-upgraded-2026-12-29/"),
+    ("Palantir stock price rises after earnings", "https://www.investing.com/news/stock-market-news/palantir-earnings-12345"),
+    ("Palantir shares priced for sustained AI growth, contract slowdown poses risk — GazeWire", "https://gazewire.com/technology-innovation/ai-and-automation/palantir-shares-priced-for-growth"),
+])
+def test_actual_article_headlines_on_same_publishers_remain_eligible(title, url):
+    assert news_result_rejection_reason({"title": title, "url": url}) is None
+
+
 def test_page_without_title_or_excerpt_is_rejected():
     assert news_result_rejection_reason({"url": "https://example.com/article", "title": "  "}) == "no title or excerpt"
 

@@ -8,6 +8,10 @@
 - Multi-ticker latest-close retrieval through Yahoo Finance.
 - Freshness, trading-date, retrieval-time, currency, and source metadata for quotes.
 - Company news retrieval through Tavily's news topic with a day-to-week fallback.
+- Adjacent resolved-name/prefix deduplication in company queries and expanded
+  overview filtering for stock-price/news/analysis titles and Investing.com quotes.
+- Streamed summary/news finish reasons shown after CLI answers when available;
+  `length` warns of possible truncation, without automatic retries or persistence.
 - Provider-backed company identity lookup from parsed ticker scope, with company
   names used in search and ranking queries. Lookup failures retain original terms;
   names are resolved once per unique ticker per search, with no cross-run cache.

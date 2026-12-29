@@ -53,6 +53,27 @@ def company_search_name(identity: dict) -> str:
     return shortened if len(shortened) >= 2 else name
 
 
+def _collapse_adjacent_company_names(query: str, name: str) -> str:
+    """Remove adjacent repetition of a resolved name or its leading words.
+
+    For example, Palantir Palantir Technologies becomes Palantir Technologies.
+    Do not deduplicate arbitrary words or change intervening topic wording.
+    """
+    words = name.split()
+    for length in range(len(words), 0, -1):
+        prefix = " ".join(words[:length])
+        # A one-letter company initial is too ambiguous to treat as a prefix.
+        if len(prefix) < 2:
+            continue
+        if length == 1 and prefix.casefold() in {"the", "united", "general", "international", "first", "new"}:
+            continue
+        repeated_before = r"(?<!\w)(?:" + re.escape(prefix) + r"\s+)+" + re.escape(name) + r"(?!\w)"
+        repeated_after = r"(?<!\w)" + re.escape(name) + r"(?:\s+" + re.escape(prefix) + r")+(?!\w)"
+        query = re.sub(repeated_before, lambda match: name, query, flags=re.I)
+        query = re.sub(repeated_after, lambda match: name, query, flags=re.I)
+    return query
+
+
 def company_name_query(query: str, identities: list[dict]) -> str:
     """Replace resolved symbols with names, without dropping requested topics.
 
@@ -69,6 +90,7 @@ def company_name_query(query: str, identities: list[dict]) -> str:
         if name.casefold() == identity["ticker"].casefold():
             if not already_named:
                 result = f"{name} {result}"
+            result = _collapse_adjacent_company_names(result, name)
             continue
         symbol = re.compile(
             r"(?:\b(?:NASDAQ|NYSE|AMEX)\s*:\s*|\$)?(?<![\w.-])"
@@ -87,4 +109,5 @@ def company_name_query(query: str, identities: list[dict]) -> str:
         if not found and not already_named:
             result = f"{name} {result}"
         result = " ".join(result.split())
+        result = _collapse_adjacent_company_names(result, name)
     return result

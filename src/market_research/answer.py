@@ -126,16 +126,24 @@ def _chunk_text(content: Any) -> str:
     return ""
 
 
-def _stream_model_text(prompt: str, stream_writer: StreamWriter | None) -> str:
+def _stream_model_text(prompt: str, stream_writer: StreamWriter | None, *, section: str = "answer") -> str:
     """Stream model text to the CLI while collecting it for final graph state."""
     parts = []
+    finish_reason = None
     for chunk in create_model().stream(prompt):
+        # The terminal chunk can contain metadata without any text.
+        metadata = getattr(chunk, "response_metadata", {}) or {}
+        reason = metadata.get("finish_reason")
+        if isinstance(reason, str) and reason:
+            finish_reason = reason
         text = _chunk_text(chunk.content)
         if not text:
             continue
         parts.append(text)
         if stream_writer:
             stream_writer({"type": "answer_token", "text": text})
+    if stream_writer and finish_reason is not None:
+        stream_writer({"type": "model_completion", "section": section, "finish_reason": finish_reason})
     return "".join(parts).strip()
 
 
@@ -370,7 +378,7 @@ def write_market_answer(
         stream_writer({"type": "answer_section", "text": "\n## Summary\n\n"})
     summary = _missing_reference_summary(state)
     if summary is None:
-        summary = _stream_model_text(_summary_prompt(state), stream_writer)
+        summary = _stream_model_text(_summary_prompt(state), stream_writer, section="summary")
     else:
         if state.get("context_status") != "error":
             state = {**state, "context_status": "no_results"}
@@ -391,7 +399,7 @@ def write_market_answer(
         if stream_writer:
             stream_writer({"type": "answer_section", "text": "\n\n## Recent news\n\n"})
         if news_evidence:
-            news_narrative = _stream_model_text(_news_prompt(news_evidence), stream_writer)
+            news_narrative = _stream_model_text(_news_prompt(news_evidence), stream_writer, section="news")
         else:
             news_narrative = (
                 "- News retrieval failed; no news summary is available."

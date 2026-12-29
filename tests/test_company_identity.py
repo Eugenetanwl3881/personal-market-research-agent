@@ -95,6 +95,27 @@ def test_no_identity_preserves_original_terms_and_no_substring_replacement():
     assert identity.company_name_query("AAPLX earnings", [profile()]) == "Apple AAPLX earnings"
 
 
+@pytest.mark.parametrize("query", [
+    "Palantir PLTR news", "PLTR Palantir news",
+    "Palantir Technologies PLTR news", "Palantir Palantir Technologies news",
+    "Palantir Palantir PLTR news",
+])
+def test_adjacent_resolved_name_prefixes_are_not_repeated(query):
+    result = identity.company_name_query(query, [profile("PLTR", "Palantir Technologies Inc.")])
+    assert result == "Palantir Technologies news"
+    assert identity.company_name_query(result, [profile("PLTR", "Palantir Technologies Inc.")]) == result
+
+
+def test_company_prefix_deduplication_is_generic_and_preserves_topic_words():
+    profiles = [profile("QZX", "Acme Robotics Corporation"), profile("MSFT", "Microsoft Corporation")]
+    result = identity.company_name_query("Acme QZX Microsoft MSFT earnings earnings", profiles)
+    assert result == "Acme Robotics Microsoft earnings earnings"
+    result = identity.company_name_query("United States UPS earnings", [profile("UPS", "United Parcel Service Inc.")])
+    assert "United States" in result and "United Parcel Service" in result
+    result = identity.company_name_query("UPS United States earnings", [profile("UPS", "United Parcel Service Inc.")])
+    assert result == "United Parcel Service United States earnings"
+
+
 def test_name_based_query_improves_frozen_aapl_collision_order_without_alias_catalog():
     rows = [
         {"title": "AAPL Consulting Engineers LLC reports earnings", "content": "AAPL business plans"},
