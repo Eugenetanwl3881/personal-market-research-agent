@@ -212,6 +212,7 @@ def model_options(monkeypatch):
     """Capture client construction without credentials or network requests."""
     for name in (
         "LLM_PROVIDER", "GROQ_API_KEY", "GROQ_MODEL", "GROQ_MAX_TOKENS",
+        "LLM_STREAM_USAGE",
         "OPENCODE_API_KEY", "OPENCODE_MODEL", "OPENCODE_BASE_URL",
         "OPENCODE_SESSION", "OPENCODE_USER_AGENT",
     ):
@@ -239,6 +240,7 @@ def test_groq_configuration_keeps_opencode_credentials_and_headers_separate(monk
         "temperature": 0,
         "max_tokens": 2048,
         "use_responses_api": False,
+        "stream_usage": True,
     }
 
 
@@ -352,6 +354,7 @@ def test_groq_client_supports_application_request_shapes_without_network(monkeyp
     assert requests[0]["response_format"] == {"type": "json_object"}
     assert requests[1]["tools"][0]["function"]["name"] == "stock_quote"
     assert requests[2]["stream"] is True
+    assert requests[2]["stream_options"] == {"include_usage": True}
 
 
 def test_prepare_news_evidence_limits_untrusted_content():

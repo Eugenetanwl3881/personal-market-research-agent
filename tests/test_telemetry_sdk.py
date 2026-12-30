@@ -34,22 +34,38 @@ def test_streamed_generations_have_separate_ttft_under_one_request(monkeypatch):
                         ))
 
     def respond(request):
+        request_payload = json.loads(request.content)
+        prompt_text = json.dumps(request_payload.get("messages", []))
+        usage = (
+            {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12}
+            if "Summary prompt" in prompt_text
+            else {"prompt_tokens": 20, "completion_tokens": 4, "total_tokens": 24}
+        )
         chunks = [
             {"role": "assistant", "content": ""},
-            {"content": "First"}, {"content": " second"},
+            {"content": "First"}, {"content": " second", "finish_reason": "stop"},
+            {"usage": usage},
         ]
         events = []
         for index, delta in enumerate(chunks):
-            events.append("data: " + json.dumps({
-                "id": "local-test", "object": "chat.completion.chunk", "created": 0,
-                "model": "local-test", "choices": [{"index": 0, "delta": delta,
-                    "finish_reason": "stop" if index == 2 else None}],
-            }) + "\n\n")
+            if "usage" in delta:
+                payload = {
+                    "id": "local-test", "object": "chat.completion.chunk", "created": 0,
+                    "model": "local-test", "choices": [], "usage": delta["usage"],
+                }
+            else:
+                payload = {
+                    "id": "local-test", "object": "chat.completion.chunk", "created": 0,
+                    "model": "local-test", "choices": [{"index": 0, "delta": delta,
+                        "finish_reason": delta.get("finish_reason")}],
+                }
+            events.append("data: " + json.dumps(payload) + "\n\n")
         return httpx.Response(200, headers={"content-type": "text/event-stream"},
                               text="".join(events) + "data: [DONE]\n\n")
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as http:
-        model = ChatOpenAI(model="local-test", api_key="local-only", http_client=http)
+        model = ChatOpenAI(model="local-test", api_key="local-only", http_client=http,
+                           stream_usage=True)
         monkeypatch.setattr(answer, "create_model", lambda: model)
 
         def write(state):
@@ -78,6 +94,9 @@ def test_streamed_generations_have_separate_ttft_under_one_request(monkeypatch):
         assert timestamp_key in generation.attributes, dict(generation.attributes)
         timestamp = datetime.fromisoformat(json.loads(generation.attributes[timestamp_key])).timestamp()
         assert generation.start_time / 1e9 <= timestamp <= generation.end_time / 1e9
+    usages = [json.loads(generation.attributes["langfuse.observation.usage_details"])
+              for generation in generations]
+    assert {usage["total"] for usage in usages} == {12, 24}
     # Only generations should carry Langfuse's native first-token timestamp.
     assert all(timestamp_key not in s.attributes for s in spans if s not in generations)
     exported = " ".join(str(value) for span in spans for value in span.attributes.values())

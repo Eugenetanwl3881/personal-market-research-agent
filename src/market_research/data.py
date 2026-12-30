@@ -205,17 +205,47 @@ def search_market_news(query: str, *, on_diagnostic: Callable[[dict], None] | No
             raw = response.get("results", [])
             logger.info("news search returned window=%s result_count=%d", window, len(raw))
             observation.update(metadata={"status": "success", "returned": len(raw)})
-        candidates = []
-        reasons = Counter()
-        for result in raw:
-            reason = news_result_rejection_reason(result)
-            if reason is None:
-                candidates.append(result)
-            else:
-                reasons[reason] += 1
-        unique = deduplicate_news_results(candidates)
+        with telemetry_span(
+            "news_filtering",
+            metadata={"window": window, "input_count": len(raw)},
+        ) as observation:
+            candidates = []
+            reasons = Counter()
+            for result in raw:
+                reason = news_result_rejection_reason(result)
+                if reason is None:
+                    candidates.append(result)
+                else:
+                    reasons[reason] += 1
+            observation.update(metadata={
+                "output_count": len(candidates),
+                "filtered_out": sum(reasons.values()),
+            })
+
+        with telemetry_span(
+            "news_deduplication",
+            metadata={"window": window, "input_count": len(candidates)},
+        ) as observation:
+            unique = deduplicate_news_results(candidates)
+            observation.update(metadata={
+                "output_count": len(unique),
+                "duplicates_removed": len(candidates) - len(unique),
+            })
+
         # Deduplicate the whole pool before ranking and final selection.
-        combined = deduplicate_news_results([*results, *unique])
+        with telemetry_span(
+            "news_pool_deduplication",
+            metadata={
+                "window": window,
+                "existing_count": len(results),
+                "new_count": len(unique),
+            },
+        ) as observation:
+            combined = deduplicate_news_results([*results, *unique])
+            observation.update(metadata={
+                "output_count": len(combined),
+                "duplicates_removed": len(results) + len(unique) - len(combined),
+            })
         report = {
             "phase": "window", "status": "success", "window": window,
             "query": search_query, "returned": len(raw),
@@ -239,7 +269,19 @@ def search_market_news(query: str, *, on_diagnostic: Callable[[dict], None] | No
         if len(results) >= 2:
             break
     retrieved_at = datetime.now(timezone.utc).isoformat()
-    ranked = rank_news_results(results, ranking_query, retrieved_at)
+    with telemetry_span(
+        "news_ranking",
+        metadata={
+            "candidate_count": len(results),
+            "query_weight": QUERY_WEIGHT,
+            "recency_weight": RECENCY_WEIGHT,
+        },
+    ) as observation:
+        ranked = rank_news_results(results, ranking_query, retrieved_at)
+        observation.update(metadata={
+            "candidate_count": len(ranked),
+            "selected_count": min(5, len(ranked)),
+        })
     if on_diagnostic:
         on_diagnostic({
             "phase": "ranking", "status": "success", "query": ranking_query,

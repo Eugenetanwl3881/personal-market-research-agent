@@ -1,4 +1,5 @@
 import pytest
+from contextlib import contextmanager
 
 from market_research import data, tools
 from market_research.data import (
@@ -235,6 +236,43 @@ def test_news_diagnostics_count_rejections_and_duplicates_across_windows(tavily_
     assert len(articles) == total["kept"]
     assert total["returned"] == total["filtered_out"] + total["duplicates_removed"] + total["limit_removed"] + total["kept"]
     assert "phase" not in articles[0]  # Diagnostics are not article evidence.
+
+
+def test_news_processing_spans_record_filter_dedup_and_ranking_counts(tavily_search, monkeypatch):
+    _, responses = tavily_search
+    responses.append([
+        {"title": "Apple earnings", "url": "https://example.com/earnings"},
+        {"title": "Apple services", "url": "https://example.com/services"},
+        {"title": "Apple product", "url": "https://example.com/product"},
+    ])
+    spans = []
+
+    @contextmanager
+    def fake_span(name, *, metadata=None):
+        record = {"name": name, "metadata": metadata or {}, "updates": []}
+        spans.append(record)
+
+        class Observation:
+            def update(self, **kwargs):
+                record["updates"].append(kwargs)
+
+        yield Observation()
+
+    monkeypatch.setattr(data, "telemetry_span", fake_span)
+    data.search_market_news("AAPL")
+
+    by_name = {span["name"]: span for span in spans}
+    assert {"news_filtering", "news_deduplication", "news_pool_deduplication", "news_ranking"} <= by_name.keys()
+    assert by_name["news_filtering"]["metadata"]["input_count"] == 3
+    assert by_name["news_filtering"]["updates"][-1]["metadata"] == {
+        "output_count": 3,
+        "filtered_out": 0,
+    }
+    assert by_name["news_deduplication"]["updates"][-1]["metadata"] == {
+        "output_count": 3,
+        "duplicates_removed": 0,
+    }
+    assert by_name["news_ranking"]["updates"][-1]["metadata"]["selected_count"] == 3
 
 
 def test_empty_windows_and_failed_requests_have_distinct_diagnostics(tavily_search):

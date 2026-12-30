@@ -19,6 +19,12 @@ StreamWriter = Callable[[dict[str, str]], None]
 _DEFAULT_OPENCODE_SESSION = str(uuid4())
 
 
+def _stream_usage_enabled() -> bool:
+    """Whether streaming requests should ask providers to return token usage."""
+    value = os.getenv("LLM_STREAM_USAGE", "true").strip().lower()
+    return value in {"1", "true", "yes", "on"}
+
+
 def prepare_news_evidence(
     news: list[dict],
     max_excerpt_characters: int = 1200,
@@ -89,6 +95,7 @@ def create_model() -> ChatOpenAI:
             temperature=0,
             max_tokens=max_tokens,
             use_responses_api=False,
+            stream_usage=_stream_usage_enabled(),
         )
 
     api_key = os.getenv("OPENCODE_API_KEY")
@@ -108,6 +115,7 @@ def create_model() -> ChatOpenAI:
         api_key=api_key,
         base_url=base_url,
         temperature=0,
+        stream_usage=_stream_usage_enabled(),
         default_headers={
             "x-opencode-session": session_id,
             "User-Agent": user_agent,
