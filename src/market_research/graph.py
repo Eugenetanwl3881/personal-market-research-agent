@@ -9,7 +9,11 @@ from .guardrails import check_scope
 from .parser import parse_market_request
 from .rag import search_knowledge
 from .state import MarketResearchState
+from .logging_config import get_logger
 from .telemetry import telemetry_span
+
+
+logger = get_logger("graph")
 
 
 def _complete(state: MarketResearchState, step: str) -> dict:
@@ -47,6 +51,7 @@ def parse_request(state: MarketResearchState) -> dict:
     try:
         parsed = parse_market_request(state["question"], model=create_model())
     except Exception as exc:
+        logger.warning("request parsing failed error_type=%s", type(exc).__name__)
         return {
             **_complete(state, "parse_request"),
             "intent": "error",
@@ -120,6 +125,7 @@ def retrieve_context(state: MarketResearchState) -> dict:
             )
             observation.update(metadata={"status": "success", "documents": len(documents)})
     except Exception as exc:
+        logger.warning("knowledge retrieval failed error_type=%s", type(exc).__name__)
         errors = [
             *state.get("errors", []),
             f"Could not retrieve reference context: {exc}",
@@ -194,6 +200,7 @@ def write_answer(state: MarketResearchState) -> dict:
             stream_writer=get_stream_writer(),
         )
     except Exception as exc:
+        logger.warning("answer generation failed error_type=%s", type(exc).__name__)
         errors = [
             *state.get("errors", []),
             f"Could not generate the model answer: {exc}",

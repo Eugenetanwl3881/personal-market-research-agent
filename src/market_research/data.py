@@ -15,8 +15,12 @@ from .news_freshness import news_date_metadata
 from .news_ranking import QUERY_WEIGHT, RECENCY_WEIGHT, news_ranking_details, rank_news_results
 from .company_identity import company_name_query, company_search_name, get_company_identity
 from .telemetry import telemetry_span
+from .logging_config import get_logger
 
 load_dotenv()
+
+
+logger = get_logger("data")
 
 
 def format_timestamp(timestamp: str) -> str:
@@ -82,14 +86,17 @@ def get_stock_quote(ticker: str) -> dict:
     try:
         history = stock.history(period="5d")
     except Exception as exc:
+        logger.warning("quote lookup failed ticker=%s error_type=%s", symbol, type(exc).__name__)
         raise RuntimeError(f"Unable to retrieve quote data for {symbol}.") from exc
 
     if history.empty or "Close" not in history:
+        logger.warning("quote lookup returned no data ticker=%s", symbol)
         raise ValueError(f"No quote data found for ticker: {symbol}")
 
     latest_close = history["Close"].dropna()
 
     if latest_close.empty:
+        logger.warning("quote lookup returned no closing price ticker=%s", symbol)
         raise ValueError(f"No closing price found for ticker: {symbol}")
 
     try:
@@ -100,7 +107,7 @@ def get_stock_quote(ticker: str) -> dict:
     retrieved_at = datetime.now(timezone.utc).isoformat()
     price_timestamp = latest_close.index[-1].isoformat()
 
-    return {
+    quote = {
         "ticker": symbol,
         "price": float(latest_close.iloc[-1]),
         "currency": currency,
@@ -114,6 +121,13 @@ def get_stock_quote(ticker: str) -> dict:
         "freshness_status": classify_freshness(price_timestamp, retrieved_at),
         "source": "Yahoo Finance",
     }
+    logger.info(
+        "quote lookup completed ticker=%s price_timestamp=%s freshness=%s",
+        symbol,
+        quote["price_timestamp"],
+        quote["freshness_status"],
+    )
+    return quote
 
 
 def build_market_news_query(query: str) -> str:
@@ -139,6 +153,7 @@ def search_market_news(query: str, *, on_diagnostic: Callable[[dict], None] | No
 
     api_key = os.getenv("TAVILY_API_KEY")
     if not api_key:
+        logger.error("news search cannot start: TAVILY_API_KEY is not configured")
         raise ValueError("TAVILY_API_KEY is not configured.")
 
     identities = []
@@ -178,11 +193,17 @@ def search_market_news(query: str, *, on_diagnostic: Callable[[dict], None] | No
             try:
                 response = client.search(**search_options, time_range=window)
             except Exception as exc:
+                logger.warning(
+                    "news search failed window=%s error_type=%s",
+                    window,
+                    type(exc).__name__,
+                )
                 if on_diagnostic:
                     on_diagnostic({"phase": "window", "status": "error", "window": window,
                                    "query": search_query, "error_type": type(exc).__name__})
                 raise
             raw = response.get("results", [])
+            logger.info("news search returned window=%s result_count=%d", window, len(raw))
             observation.update(metadata={"status": "success", "returned": len(raw)})
         candidates = []
         reasons = Counter()
@@ -207,6 +228,14 @@ def search_market_news(query: str, *, on_diagnostic: Callable[[dict], None] | No
         reports.append(report)
         if on_diagnostic:
             on_diagnostic(report)
+        logger.info(
+            "news search processed window=%s returned=%d filtered=%d duplicates=%d kept=%d",
+            window,
+            report["returned"],
+            report["filtered_out"],
+            report["duplicates_removed"],
+            report["kept"],
+        )
         if len(results) >= 2:
             break
     retrieved_at = datetime.now(timezone.utc).isoformat()

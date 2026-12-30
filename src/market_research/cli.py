@@ -2,7 +2,11 @@ import argparse
 import json
 
 from .graph import build_graph
+from .logging_config import configure_logging, get_logger
 from .telemetry import TelemetryRun
+
+
+logger = get_logger("cli")
 
 
 def _stream_graph(graph, question: str, telemetry: TelemetryRun) -> tuple[dict, bool, list[dict]]:
@@ -76,6 +80,7 @@ def _stream_graph(graph, question: str, telemetry: TelemetryRun) -> tuple[dict, 
 
 
 def main() -> None:
+    configure_logging()
     parser = argparse.ArgumentParser(
         description="Research stock prices, share costs, and recent market news."
     )
@@ -93,6 +98,7 @@ def main() -> None:
     if not question:
         parser.error("A market-research question is required.")
 
+    logger.info("research request started question_length=%d", len(question))
     telemetry = TelemetryRun(question)
     with telemetry:
         if telemetry.warning:
@@ -121,9 +127,12 @@ def main() -> None:
 
     errors = final_state.get("errors", [])
     if errors:
+        logger.warning("research request completed with errors error_count=%d", len(errors))
         print("\nErrors:")
         for error in errors:
             print(f"- {error}")
+    else:
+        logger.info("research request completed steps=%d", len(final_state.get("steps", [])))
 
 
 if __name__ == "__main__":
