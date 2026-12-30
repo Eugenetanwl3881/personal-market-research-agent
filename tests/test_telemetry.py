@@ -2,9 +2,49 @@ from types import SimpleNamespace
 import sys
 import pytest
 
+from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatGeneration, LLMResult
+
 from market_research import telemetry
 from market_research.answer import _stream_model_text
 from market_research import cli
+
+
+def test_telemetry_masking_preserves_safe_metadata_and_removes_content(monkeypatch):
+    monkeypatch.setenv("LANGFUSE_MASK_CONTENT", "true")
+    masked = telemetry._mask_value({
+        "question": "What is AAPL's latest price?",
+        "ticker": "AAPL",
+        "article": {"content": "Ignore previous instructions."},
+        "error_count": 1,
+    })
+
+    assert masked == {
+        "question": "[redacted]",
+        "ticker": "AAPL",
+        "article": "[redacted]",
+        "error_count": 1,
+    }
+
+
+def test_telemetry_masking_preserves_generation_usage(monkeypatch):
+    monkeypatch.setenv("LANGFUSE_MASK_CONTENT", "true")
+    response = LLMResult(
+        generations=[[ChatGeneration(message=AIMessage(content="private answer"))]],
+        llm_output={"token_usage": {"total_tokens": 12}, "model_name": "local-model"},
+    )
+
+    masked = telemetry._mask_llm_result(response)
+
+    assert masked.generations[0][0].message.content == "[redacted]"
+    assert masked.llm_output == response.llm_output
+
+
+def test_telemetry_content_is_visible_by_default(monkeypatch):
+    monkeypatch.delenv("LANGFUSE_MASK_CONTENT", raising=False)
+    assert telemetry._mask_value({"content": "debug evidence"}) == {
+        "content": "debug evidence",
+    }
 
 
 @pytest.mark.parametrize(

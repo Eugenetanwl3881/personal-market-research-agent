@@ -13,6 +13,10 @@ import sys
 from time import perf_counter
 from typing import Any, Iterator
 
+from langchain_core.documents import Document
+from langchain_core.messages import BaseMessage
+from langchain_core.outputs import ChatGeneration, LLMResult
+
 
 _ACTIVE_RUN: ContextVar["TelemetryRun | None"] = ContextVar(
     "market_research_telemetry_run",
@@ -20,6 +24,238 @@ _ACTIVE_RUN: ContextVar["TelemetryRun | None"] = ContextVar(
 )
 
 _TRUNCATED_FINISH_REASONS = {"length", "max_tokens", "token_limit"}
+_REDACTED = "[redacted]"
+_SENSITIVE_KEYS = {
+    "question",
+    "prompt",
+    "content",
+    "excerpt",
+    "final_answer",
+    "news",
+    "context",
+    "tool_messages",
+    "messages",
+    "article",
+    "raw_content",
+    "input",
+    "inputs",
+    "output",
+    "outputs",
+    "query",
+    "response",
+    "text",
+}
+_SAFE_STRING_KEYS = {
+    "ticker",
+    "tickers",
+    "currency",
+    "source",
+    "publisher",
+    "price_type",
+    "price_timestamp",
+    "trading_date",
+    "retrieved_at",
+    "freshness_status",
+    "freshness_note",
+    "news_status",
+    "outcome",
+    "finish_reason",
+    "model",
+    "name",
+    "type",
+    "status",
+}
+
+
+def _mask_message(message: BaseMessage) -> BaseMessage | dict[str, Any]:
+    """Copy a LangChain message without its prompt or tool-result content."""
+    if not _content_masking_enabled():
+        return message
+    updates: dict[str, Any] = {
+        "content": _REDACTED,
+        "additional_kwargs": {},
+    }
+    if hasattr(message, "tool_calls"):
+        updates["tool_calls"] = []
+    if hasattr(message, "invalid_tool_calls"):
+        updates["invalid_tool_calls"] = []
+    try:
+        return message.model_copy(update=updates)
+    except AttributeError:
+        return {"type": getattr(message, "type", "message"), "content": _REDACTED}
+
+
+def _mask_value(value: Any, *, key: str | None = None) -> Any:
+    """Recursively redact content-bearing callback payloads.
+
+    Safe scalar metadata such as tickers, counts, timestamps, and statuses is
+    retained. Unknown strings are redacted by default.
+    """
+    if not _content_masking_enabled():
+        return value
+
+    normalized_key = key.lower() if isinstance(key, str) else None
+    if normalized_key in _SENSITIVE_KEYS:
+        return _REDACTED
+    if isinstance(value, BaseMessage):
+        return _mask_message(value)
+    if isinstance(value, Document):
+        return {
+            "page_content": _REDACTED,
+            "metadata": _mask_value(value.metadata, key="metadata"),
+        }
+    if isinstance(value, dict):
+        return {str(item_key): _mask_value(item_value, key=str(item_key))
+                for item_key, item_value in value.items()}
+    if isinstance(value, (list, tuple)):
+        masked = [_mask_value(item, key=normalized_key) for item in value]
+        return type(value)(masked) if isinstance(value, tuple) else masked
+    if isinstance(value, str):
+        return value if normalized_key in _SAFE_STRING_KEYS else _REDACTED
+    return value
+
+
+def _mask_messages(messages: list[list[BaseMessage]]) -> list[list[BaseMessage | dict[str, Any]]]:
+    if not _content_masking_enabled():
+        return messages
+    return [[_mask_message(message) for message in group] for group in messages]
+
+
+def _mask_llm_result(response: LLMResult) -> LLMResult:
+    """Preserve usage/model metadata while removing generated text."""
+    if not _content_masking_enabled():
+        return response
+    generations = []
+    for group in response.generations:
+        masked_group = []
+        for generation in group:
+            updates = {"text": _REDACTED}
+            if isinstance(generation, ChatGeneration):
+                updates["message"] = _mask_message(generation.message)
+            try:
+                masked_group.append(generation.model_copy(update=updates))
+            except AttributeError:
+                masked_group.append(generation)
+        generations.append(masked_group)
+    return response.model_copy(update={"generations": generations})
+
+
+def _masked_callback_kwargs(kwargs: dict[str, Any]) -> dict[str, Any]:
+    return {key: _mask_value(value, key=key) for key, value in kwargs.items()}
+
+
+def _content_masking_enabled() -> bool:
+    value = os.getenv("LANGFUSE_MASK_CONTENT", "false").strip().lower()
+    return value in {"1", "true", "yes", "on"}
+
+
+def _build_masked_callback_handler(callback_handler: type) -> type:
+    """Create a Langfuse callback that redacts payloads at export time."""
+    class MaskedCallbackHandler(callback_handler):
+        def on_chain_start(self, serialized, inputs, *, run_id, parent_run_id=None,
+                           tags=None, metadata=None, **kwargs):
+            return super().on_chain_start(
+                serialized,
+                _mask_value(inputs, key="inputs"),
+                run_id=run_id,
+                parent_run_id=parent_run_id,
+                tags=tags,
+                metadata=_mask_value(metadata, key="metadata"),
+                **_masked_callback_kwargs(kwargs),
+            )
+
+        def on_chain_end(self, outputs, *, run_id, parent_run_id=None, **kwargs):
+            return super().on_chain_end(
+                _mask_value(outputs, key="outputs"),
+                run_id=run_id,
+                parent_run_id=parent_run_id,
+                **_masked_callback_kwargs(kwargs),
+            )
+
+        def on_chat_model_start(self, serialized, messages, *, run_id,
+                                parent_run_id=None, tags=None, metadata=None, **kwargs):
+            return super().on_chat_model_start(
+                serialized,
+                _mask_messages(messages),
+                run_id=run_id,
+                parent_run_id=parent_run_id,
+                tags=tags,
+                metadata=_mask_value(metadata, key="metadata"),
+                **_masked_callback_kwargs(kwargs),
+            )
+
+        def on_llm_start(self, serialized, prompts, *, run_id, parent_run_id=None,
+                         tags=None, metadata=None, **kwargs):
+            return super().on_llm_start(
+                serialized,
+                [_REDACTED if _content_masking_enabled() else prompt for prompt in prompts],
+                run_id=run_id,
+                parent_run_id=parent_run_id,
+                tags=tags,
+                metadata=_mask_value(metadata, key="metadata"),
+                **_masked_callback_kwargs(kwargs),
+            )
+
+        def on_llm_end(self, response, *, run_id, parent_run_id=None, **kwargs):
+            return super().on_llm_end(
+                _mask_llm_result(response),
+                run_id=run_id,
+                parent_run_id=parent_run_id,
+                **_masked_callback_kwargs(kwargs),
+            )
+
+        def on_tool_start(self, serialized, input_str, *, run_id, parent_run_id=None,
+                          tags=None, metadata=None, **kwargs):
+            return super().on_tool_start(
+                serialized,
+                _REDACTED if _content_masking_enabled() else input_str,
+                run_id=run_id,
+                parent_run_id=parent_run_id,
+                tags=tags,
+                metadata=_mask_value(metadata, key="metadata"),
+                **_masked_callback_kwargs(kwargs),
+            )
+
+        def on_tool_end(self, output, *, run_id, parent_run_id=None, **kwargs):
+            return super().on_tool_end(
+                _mask_value(output, key="output"),
+                run_id=run_id,
+                parent_run_id=parent_run_id,
+                **_masked_callback_kwargs(kwargs),
+            )
+
+        def on_retriever_start(self, serialized, query, *, run_id, parent_run_id=None,
+                               tags=None, metadata=None, **kwargs):
+            return super().on_retriever_start(
+                serialized,
+                _REDACTED if _content_masking_enabled() else query,
+                run_id=run_id,
+                parent_run_id=parent_run_id,
+                tags=tags,
+                metadata=_mask_value(metadata, key="metadata"),
+                **_masked_callback_kwargs(kwargs),
+            )
+
+        def on_retriever_end(self, documents, *, run_id, parent_run_id=None, **kwargs):
+            return super().on_retriever_end(
+                [_mask_value(document) for document in documents],
+                run_id=run_id,
+                parent_run_id=parent_run_id,
+                **_masked_callback_kwargs(kwargs),
+            )
+
+        def on_custom_event(self, name, data, *, run_id, tags=None, metadata=None, **kwargs):
+            return super().on_custom_event(
+                name,
+                _mask_value(data),
+                run_id=run_id,
+                tags=tags,
+                metadata=_mask_value(metadata, key="metadata"),
+                **_masked_callback_kwargs(kwargs),
+            )
+
+    MaskedCallbackHandler.__name__ = "MaskedCallbackHandler"
+    return MaskedCallbackHandler
 
 
 def classify_root_outcome(
@@ -70,7 +306,7 @@ def _load_langfuse() -> tuple[Any, Any]:
     from langfuse import get_client
     from langfuse.langchain import CallbackHandler
 
-    return get_client, CallbackHandler
+    return get_client, _build_masked_callback_handler(CallbackHandler)
 
 
 class TelemetryRun:

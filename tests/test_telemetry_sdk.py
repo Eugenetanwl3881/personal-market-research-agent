@@ -24,10 +24,14 @@ def test_streamed_generations_have_separate_ttft_under_one_request(monkeypatch):
     monkeypatch.setenv("LANGFUSE_TRACING_ENABLED", "true")
     monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", key)
     monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-local-test")
+    monkeypatch.setenv("LANGFUSE_MASK_CONTENT", "true")
     monkeypatch.setenv("LANGSMITH_TRACING", "false")
     monkeypatch.setenv("LANGCHAIN_TRACING_V2", "false")
     monkeypatch.setattr(telemetry, "_load_langfuse",
-                        lambda: (lambda: client, lambda: CallbackHandler(public_key=key)))
+                        lambda: (
+                            lambda: client,
+                            telemetry._build_masked_callback_handler(CallbackHandler),
+                        ))
 
     def respond(request):
         chunks = [
@@ -76,4 +80,8 @@ def test_streamed_generations_have_separate_ttft_under_one_request(monkeypatch):
         assert generation.start_time / 1e9 <= timestamp <= generation.end_time / 1e9
     # Only generations should carry Langfuse's native first-token timestamp.
     assert all(timestamp_key not in s.attributes for s in spans if s not in generations)
+    exported = " ".join(str(value) for span in spans for value in span.attributes.values())
+    assert "Summary prompt" not in exported
+    assert "News prompt" not in exported
+    assert "First second" not in exported
     client.shutdown()
