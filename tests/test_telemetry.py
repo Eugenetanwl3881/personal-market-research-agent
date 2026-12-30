@@ -7,6 +7,23 @@ from market_research.answer import _stream_model_text
 from market_research import cli
 
 
+@pytest.mark.parametrize(
+    ("state", "answer_truncated", "expected"),
+    [
+        ({"intent": "refused", "final_answer": "Out of scope."}, False, "refused"),
+        ({"final_answer": "Answer", "news_status": "no_results"}, False, "success"),
+        ({"final_answer": "Answer", "quote": {"AAPL": {}}, "errors": ["news failed"]}, False, "partial"),
+        ({"final_answer": "Fallback", "errors": ["parse failed"]}, False, "failed"),
+        ({"final_answer": "Answer", "news": [{}]}, True, "partial"),
+    ],
+)
+def test_classify_root_outcome(state, answer_truncated, expected):
+    assert telemetry.classify_root_outcome(
+        state,
+        answer_truncated=answer_truncated,
+    ) == expected
+
+
 class FakeObservation:
     def __init__(self, calls, **kwargs):
         self.calls = calls
@@ -86,6 +103,35 @@ def test_enabled_run_creates_one_root_and_flushes(monkeypatch):
                for update in root.updates)
     assert client.generation_updates == []
     assert client.flushed
+
+
+def test_record_result_attaches_root_outcome_fields(monkeypatch):
+    client = _enabled_run(monkeypatch)
+
+    with telemetry.TelemetryRun("AAPL news") as run:
+        run.record_completion("news", "length")
+        run.record_result({
+            "final_answer": "Partial answer",
+            "quote": {"AAPL": {"price": 100}},
+            "news": [],
+            "news_status": "error",
+            "errors": ["News provider failed"],
+            "steps": ["write_answer completed"],
+        })
+
+    root = next(item[1] for item in client.calls if item[0] == "create")
+    outputs = [update["output"] for update in root.updates if "output" in update]
+    assert outputs[-1] == {
+        "outcome": "partial",
+        "answer_truncated": True,
+        "news_status": "error",
+        "step_count": 1,
+        "error_count": 1,
+        "quote_count": 1,
+        "news_count": 0,
+    }
+    assert any(update.get("metadata", {}).get("answer_truncated") is True
+               for update in root.updates)
 
 
 def test_stream_records_finish_reason_without_custom_ttft(monkeypatch):

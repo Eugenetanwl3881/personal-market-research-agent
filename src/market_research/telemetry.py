@@ -19,6 +19,39 @@ _ACTIVE_RUN: ContextVar["TelemetryRun | None"] = ContextVar(
     default=None,
 )
 
+_TRUNCATED_FINISH_REASONS = {"length", "max_tokens", "token_limit"}
+
+
+def classify_root_outcome(
+    state: dict[str, Any],
+    *,
+    answer_truncated: bool = False,
+) -> str:
+    """Classify the user-visible result for the root research observation.
+
+    A request can complete with an incomplete data set, so an error does not
+    automatically mean that the whole request failed. Evidence plus an error
+    is ``partial``; an error without a usable answer/evidence is ``failed``.
+    """
+    if state.get("intent") == "refused":
+        return "refused"
+
+    if not state.get("final_answer"):
+        return "failed"
+
+    has_evidence = any((
+        state.get("quote"),
+        state.get("news"),
+        state.get("context"),
+        state.get("calculation"),
+        state.get("news_status") == "no_results",
+        state.get("context_status") == "no_results",
+    ))
+    if state.get("errors") or answer_truncated:
+        return "partial" if has_evidence else "failed"
+
+    return "success"
+
 
 class _NullObservation:
     """No-op observation returned when tracing is disabled or unavailable."""
@@ -46,6 +79,7 @@ class TelemetryRun:
     def __init__(self, question: str) -> None:
         self._submitted_at = perf_counter()
         self._first_answer_recorded = False
+        self._answer_truncated = False
         self.question_length = len(question)
         self.enabled = _enabled_from_environment()
         self.warning: str | None = None
@@ -98,7 +132,7 @@ class TelemetryRun:
                 output = self._result_output or {}
                 output = {
                     **output,
-                    "status": "error" if exc_type else output.get("status", "completed"),
+                    "outcome": "failed" if exc_type else output.get("outcome", "failed"),
                 }
                 self._safe_root_update(
                     output=output,
@@ -144,7 +178,12 @@ class TelemetryRun:
             return
         error_count = len(state.get("errors", []))
         self._result_output = {
-            "status": "partial" if error_count else "completed",
+            "outcome": classify_root_outcome(
+                state,
+                answer_truncated=self._answer_truncated,
+            ),
+            "answer_truncated": self._answer_truncated,
+            "news_status": state.get("news_status", "unknown"),
             "step_count": len(state.get("steps", [])),
             "error_count": error_count,
             "quote_count": len(state.get("quote", {})),
@@ -173,8 +212,13 @@ class TelemetryRun:
         """Keep provider completion reasons visible at the request level."""
         if not self.enabled or self._root is None:
             return
+        if finish_reason in _TRUNCATED_FINISH_REASONS:
+            self._answer_truncated = True
         self._safe_root_update(
-            metadata={f"finish_reason_{section}": finish_reason}
+            metadata={
+                f"finish_reason_{section}": finish_reason,
+                "answer_truncated": self._answer_truncated,
+            }
         )
 
     def _safe_root_update(self, **kwargs: Any) -> None:
