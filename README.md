@@ -32,6 +32,31 @@ inside the parsed request scope; Python validates and executes those calls.
 External retrieval, RAG retrieval, and arithmetic remain ordinary Python functions.
 RAG and calculation steps are explicitly routed rather than model-selected tools.
 
+Optional Langfuse tracing creates one request-level trace around each CLI
+question. The Langfuse callback receives the LangGraph execution and nested
+LangChain model/tool runs. Custom spans add detail for ordinary Python work:
+
+```text
+research request
+├── LangGraph nodes, model calls, and tools (Langfuse callback)
+├── company_identity_lookup (Yahoo Finance)
+├── tavily_search [day/week]
+└── knowledge_retrieval (local RAG)
+```
+
+Tracing is disabled unless `LANGFUSE_TRACING_ENABLED=true`. The CLI flushes
+queued telemetry before it exits. Langfuse's callback records native TTFT on
+each streamed generation using the model run ID. This may count an initial
+empty/metadata chunk. Root metadata `time_to_first_answer_text_ms` measures from
+CLI question acceptance to the first answer body text printed, including tracing
+setup, parsing, retrieval, and generation. Progress output, whitespace and
+heading-only sections do not count; deterministic/fallback answers do. The timer
+excludes Python startup/imports and time spent typing the question. It is recorded
+once, and absent if no answer body appears. Per-section custom TTFT fields have
+been removed; provider finish reasons remain available. A real-SDK regression
+test verifies two generations, their timestamps and parent relationships using
+local model HTTP responses and an in-memory exporter; it needs no Cloud keys.
+
 The current RAG path is a predictable two-step flow:
 
 ```text
@@ -92,6 +117,7 @@ flowchart TD
 - `sentence-transformers` for local document embeddings
 - `PyYAML` for knowledge-document frontmatter
 - A configurable OpenAI-compatible chat endpoint: Groq or OpenCode Go
+- Optional Langfuse Cloud or self-hosted tracing
 - `yfinance`
 - Tavily
 - `python-dotenv`
@@ -128,6 +154,34 @@ parsing, quote/news tool selection, and streamed answer generation. Groq uses
 The parser continues using JSON mode with typed validation; tool calling and
 answer streaming happen in separate requests. Provider compatibility still
 requires a live check with your chosen model.
+
+To enable optional Langfuse tracing, create a Langfuse project and add its
+project keys to `.env`. Generate the credentials in the project's settings and
+use the base URL matching the region where you created the project. These are
+separate credentials from your Groq/OpenCode API key. Never commit `.env`.
+
+Install the updated dependencies with `python -m pip install -e .`. The installed
+Langfuse 4.x callback also requires the `langchain` package, now declared in the
+project dependencies.
+
+```dotenv
+LANGFUSE_TRACING_ENABLED=true
+LANGFUSE_PUBLIC_KEY=your_langfuse_public_key
+LANGFUSE_SECRET_KEY=your_langfuse_secret_key
+LANGFUSE_BASE_URL=https://cloud.langfuse.com
+```
+
+The free Langfuse Cloud Hobby plan is sufficient for development. Langfuse
+tracing is independent of the Groq/OpenCode model provider. If tracing is
+enabled but the package or keys are unavailable, the application prints a
+warning and continues without telemetry. Keep it disabled when you do not want
+request data sent to an external tracing service.
+
+Verify generation timestamps locally with:
+
+```bash
+python -m pytest -q tests/test_telemetry_sdk.py
+```
 
 `GROQ_MAX_TOKENS` limits output per request, including reasoning tokens for
 models that use them. It does not limit input tokens or total workflow usage.

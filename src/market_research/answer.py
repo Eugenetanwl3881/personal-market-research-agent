@@ -10,6 +10,7 @@ from langchain_openai import ChatOpenAI
 from .state import MarketResearchState
 from .text_utils import clip_news_excerpt
 from .news_freshness import news_date_metadata
+from .telemetry import record_model_completion
 
 
 load_dotenv()
@@ -144,6 +145,8 @@ def _stream_model_text(prompt: str, stream_writer: StreamWriter | None, *, secti
             stream_writer({"type": "answer_token", "text": text})
     if stream_writer and finish_reason is not None:
         stream_writer({"type": "model_completion", "section": section, "finish_reason": finish_reason})
+    if finish_reason is not None:
+        record_model_completion(section, finish_reason)
     return "".join(parts).strip()
 
 

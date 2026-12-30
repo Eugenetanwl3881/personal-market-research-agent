@@ -87,12 +87,21 @@
 - Live main-CLI tool selection, calculation, and answer streaming verified with
   the configured model and real providers. RAG/calculations remain explicit nodes;
   document tool selection is deferred.
+- Optional Langfuse request telemetry with one root trace per CLI question,
+  LangGraph/LangChain callback tracing, custom Yahoo/Tavily/RAG spans, safe
+  aggregate outcome metadata, TTFT measurement, finish reasons, and CLI-exit
+  flushing. Tracing is disabled by default and fails open when unavailable.
+- Real Langfuse SDK test verifies two streamed generations under one request,
+  generation timestamps and parent relationships with a local exporter. Native
+  TTFT is owned by the callback. Root `time_to_first_answer_text_ms` measures CLI
+  question acceptance to first answer body, including parsing and retrieval,
+  ignoring progress/headings and counting deterministic/fallback answers.
 
 ## Next improvements
 
-1. Add local run telemetry and observability: run IDs, node/model/tool durations,
-   token usage where available, and structured errors/retries. Keep raw prompts
-   and article content out of logs by default; external tracing is optional later.
+1. Verify the first live Langfuse trace and add export-time masking so framework
+   spans can omit raw prompts, tool payloads, and article content by default.
+   Then capture reported token usage where each provider supplies it.
 2. Expand official-filing discovery/download to other issuers and evaluate retrieval across more reports.
 3. Add clearer multi-ticker comparison output, including optional calculated differences.
 4. Improve news relevance, company identity caching, and source-quality ranking;

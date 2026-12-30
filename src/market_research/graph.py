@@ -9,6 +9,7 @@ from .guardrails import check_scope
 from .parser import parse_market_request
 from .rag import search_knowledge
 from .state import MarketResearchState
+from .telemetry import telemetry_span
 
 
 def _complete(state: MarketResearchState, step: str) -> dict:
@@ -106,10 +107,18 @@ def route_after_tool_selection(state: MarketResearchState) -> str:
 def retrieve_context(state: MarketResearchState) -> dict:
     """Retrieve relevant reference-document chunks for the user's question."""
     try:
-        documents = search_knowledge(
-            state["question"],
-            tickers=state.get("ticker"),
-        )
+        with telemetry_span(
+            "knowledge_retrieval",
+            metadata={
+                "question_length": len(state["question"]),
+                "ticker_count": len(state.get("ticker", [])),
+            },
+        ) as observation:
+            documents = search_knowledge(
+                state["question"],
+                tickers=state.get("ticker"),
+            )
+            observation.update(metadata={"status": "success", "documents": len(documents)})
     except Exception as exc:
         errors = [
             *state.get("errors", []),

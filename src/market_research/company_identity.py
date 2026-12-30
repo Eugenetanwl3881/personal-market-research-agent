@@ -6,6 +6,8 @@ from urllib.parse import urlsplit
 
 import yfinance as yf
 
+from .telemetry import telemetry_span
+
 
 def _optional_text(value) -> str | None:
     return " ".join(value.split()) if isinstance(value, str) and value.strip() else None
@@ -16,10 +18,15 @@ def get_company_identity(ticker: str) -> dict:
     symbol = ticker.strip().upper()
     if not re.fullmatch(r"[A-Z][A-Z0-9.-]{0,14}", symbol):
         raise ValueError("A valid stock ticker is required for company identity lookup.")
-    try:
-        info = yf.Ticker(symbol).get_info()
-    except Exception as exc:
-        raise RuntimeError(f"Unable to retrieve company identity for {symbol}.") from exc
+    with telemetry_span(
+        "company_identity_lookup",
+        metadata={"provider": "Yahoo Finance", "ticker": symbol},
+    ) as observation:
+        try:
+            info = yf.Ticker(symbol).get_info()
+        except Exception as exc:
+            raise RuntimeError(f"Unable to retrieve company identity for {symbol}.") from exc
+        observation.update(metadata={"status": "success"})
     if not isinstance(info, dict):
         raise ValueError(f"No company identity found for {symbol}.")
     returned_symbol = _optional_text(info.get("symbol"))

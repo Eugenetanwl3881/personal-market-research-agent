@@ -14,6 +14,7 @@ from .news_dedup import deduplicate_news_results
 from .news_freshness import news_date_metadata
 from .news_ranking import QUERY_WEIGHT, RECENCY_WEIGHT, news_ranking_details, rank_news_results
 from .company_identity import company_name_query, company_search_name, get_company_identity
+from .telemetry import telemetry_span
 
 load_dotenv()
 
@@ -170,14 +171,19 @@ def search_market_news(query: str, *, on_diagnostic: Callable[[dict], None] | No
     results = []
     reports = []
     for window in ("day", "week"):
-        try:
-            response = client.search(**search_options, time_range=window)
-        except Exception as exc:
-            if on_diagnostic:
-                on_diagnostic({"phase": "window", "status": "error", "window": window,
-                               "query": search_query, "error_type": type(exc).__name__})
-            raise
-        raw = response.get("results", [])
+        with telemetry_span(
+            "tavily_search",
+            metadata={"provider": "Tavily", "window": window},
+        ) as observation:
+            try:
+                response = client.search(**search_options, time_range=window)
+            except Exception as exc:
+                if on_diagnostic:
+                    on_diagnostic({"phase": "window", "status": "error", "window": window,
+                                   "query": search_query, "error_type": type(exc).__name__})
+                raise
+            raw = response.get("results", [])
+            observation.update(metadata={"status": "success", "returned": len(raw)})
         candidates = []
         reasons = Counter()
         for result in raw:

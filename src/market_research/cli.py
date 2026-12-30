@@ -2,36 +2,21 @@ import argparse
 import json
 
 from .graph import build_graph
+from .telemetry import TelemetryRun
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Research stock prices, share costs, and recent market news."
-    )
-    parser.add_argument(
-        "question",
-        nargs="*",
-        help="The market-research question to answer.",
-    )
-    args = parser.parse_args()
-
-    question = " ".join(args.question).strip()
-    if not question:
-        question = input("Market research question: ").strip()
-
-    if not question:
-        parser.error("A market-research question is required.")
-
-    graph = build_graph()
+def _stream_graph(graph, question: str, telemetry: TelemetryRun) -> tuple[dict, bool, list[dict]]:
+    """Stream one graph run and return its final state and CLI-only events."""
     final_state = {}
     streamed_answer = False
     model_completions = []
+    stream_kwargs = {"stream_mode": ["updates", "custom"]}
+    telemetry_config = telemetry.graph_config()
+    if telemetry_config:
+        stream_kwargs["config"] = telemetry_config
 
     print("Steps:")
-    for mode, data in graph.stream(
-        {"question": question},
-        stream_mode=["updates", "custom"],
-    ):
+    for mode, data in graph.stream({"question": question}, **stream_kwargs):
         if mode == "custom":
             if data.get("type") == "model_completion":
                 model_completions.append(data)
@@ -73,9 +58,11 @@ def main() -> None:
                     for reason, count in data["filter_reasons"].items():
                         print(f"  - Filtered {count}: {reason}", flush=True)
             elif data.get("type") == "answer_section":
+                telemetry.record_first_answer_text(data["text"])
                 print(data["text"], end="", flush=True)
                 streamed_answer = True
             elif data.get("type") == "answer_token":
+                telemetry.record_first_answer_text(data["text"])
                 print(data["text"], end="", flush=True)
                 streamed_answer = True
             continue
@@ -85,11 +72,45 @@ def main() -> None:
         if step_updates:
             print(f"- {step_updates[-1]}")
 
-    if not streamed_answer:
-        print("\nFinal answer:")
-        print(final_state.get("final_answer", "No final answer was produced."))
-    else:
-        print()
+    return final_state, streamed_answer, model_completions
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Research stock prices, share costs, and recent market news."
+    )
+    parser.add_argument(
+        "question",
+        nargs="*",
+        help="The market-research question to answer.",
+    )
+    args = parser.parse_args()
+
+    question = " ".join(args.question).strip()
+    if not question:
+        question = input("Market research question: ").strip()
+
+    if not question:
+        parser.error("A market-research question is required.")
+
+    telemetry = TelemetryRun(question)
+    with telemetry:
+        if telemetry.warning:
+            print(f"Telemetry warning: {telemetry.warning}", flush=True)
+        graph = build_graph()
+        final_state, streamed_answer, model_completions = _stream_graph(
+            graph,
+            question,
+            telemetry,
+        )
+        telemetry.record_result(final_state)
+        if not streamed_answer:
+            print("\nFinal answer:")
+            final_answer = final_state.get("final_answer", "No final answer was produced.")
+            telemetry.record_first_answer_text(final_answer)
+            print(final_answer)
+        else:
+            print()
 
     if model_completions:
         print("\nModel completions:")

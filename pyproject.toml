@@ -10,6 +10,7 @@ requires-python = ">=3.11"
 dependencies = [
     "langgraph",
     "langchain-core",
+    "langchain>=1,<2",
     "langchain-chroma",
     "langchain-openai",
     "langchain-text-splitters",
@@ -20,6 +21,7 @@ dependencies = [
     "yfinance",
     "tavily-python",
     "python-dotenv",
+    "langfuse",
 ]
 
 [project.scripts]

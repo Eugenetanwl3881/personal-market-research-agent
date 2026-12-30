@@ -7,6 +7,12 @@ import pytest
 from market_research import cli
 
 
+@pytest.fixture(autouse=True)
+def disable_cloud_tracing(monkeypatch):
+    """CLI presentation tests must not use a developer's Cloud credentials."""
+    monkeypatch.setenv("LANGFUSE_TRACING_ENABLED", "false")
+
+
 def test_cli_displays_search_counts_reasons_and_summary(monkeypatch, capsys):
     events = [
         {"type": "model_completion", "section": "summary", "finish_reason": "stop"},

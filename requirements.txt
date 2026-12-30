@@ -1,5 +1,6 @@
 langgraph
 langchain-core
+langchain>=1,<2
 langchain-chroma
 langchain-openai
 langchain-text-splitters
@@ -10,4 +11,5 @@ pyyaml
 yfinance
 tavily-python
 python-dotenv
+langfuse
 pytest
