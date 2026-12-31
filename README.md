@@ -572,6 +572,34 @@ explicitly. The existing local PDF/sidecar is protected unless `--force` is used
 Apple's recent-year discovery behavior is unchanged. Both adapters use the
 existing PDF loader; no format conversion is required.
 
+JPMorgan Chase and Walmart also have configured official annual-report
+downloaders:
+
+```bash
+market-research-fetch --ticker JPM --year 2025
+market-research-fetch --ticker WMT --year 2025
+market-research-fetch --ticker WMT --year 2024
+```
+
+The current corpus includes JPMorgan Chase (banking) and Walmart (retail) to
+exercise cross-sector retrieval. Walmart's 2024 source uses the official SEC
+Form 10-K PDF because its presentation-oriented annual-report PDF does not have
+a reliable text layer for the current `pypdf` loader.
+
+The corpus also includes four additional sectors:
+
+```bash
+market-research-fetch --ticker NVDA --year 2025
+market-research-fetch --ticker PFE --year 2025
+market-research-fetch --ticker KO --year 2025
+market-research-fetch --ticker XOM --year 2025
+```
+
+These add NVIDIA (semiconductors), Pfizer (pharmaceuticals), The Coca-Cola
+Company (consumer staples), and Exxon Mobil (energy). Their reports use
+configured official investor-relations or SEC-hosted PDF sources and validated
+YAML sidecars. Run `market-research-index` after downloading them.
+
 Use `--force` or `--force-rebuild` to rebuild even when the existing index is current. You can override the source and output locations with `--knowledge-dir` and `--index-dir`. Research queries still check the index automatically, so explicit ingestion is optional but useful when preparing a deployment or verifying the knowledge base.
 
 ### Incremental ingestion and identity
@@ -715,7 +743,10 @@ python -m pytest -q
 
 External services are mocked in the normal tests, so they are fast, deterministic, and do not consume Yahoo, Tavily, or model API requests.
 
-The RAG tests also include deterministic evaluation cases for Apple, Microsoft, methodology questions, keyword recovery when vector search misses the answer, company/year filtering, PDF margin cleanup, adjacent context, and PDF page references.
+The RAG tests also include deterministic evaluation cases for Apple, Microsoft,
+JPMorgan Chase, Walmart, methodology questions, keyword recovery when vector
+search misses the answer, company/year filtering, PDF margin cleanup, adjacent
+context, and PDF page references.
 
 To measure retrieval with the real embedding model and current documents:
 
@@ -723,7 +754,7 @@ To measure retrieval with the real embedding model and current documents:
 python -m market_research.evaluate
 ```
 
-This evaluates twenty-three labelled questions without calling the answer model or market
+This evaluates thirty-three labelled questions without calling the answer model or market
 data APIs. Results and retrieved evidence are saved to the Git-ignored
 `evaluations/results/latest_hybrid.json`. Use `--mode vector`, `--mode bm25`, or
 `--mode hybrid` to compare candidate selection; each mode has a separate

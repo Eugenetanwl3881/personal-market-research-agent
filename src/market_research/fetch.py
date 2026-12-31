@@ -5,7 +5,16 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from .sources import fetch_apple_annual_report, fetch_microsoft_annual_report
+from .sources import (
+    fetch_apple_annual_report,
+    fetch_coca_cola_annual_report,
+    fetch_exxonmobil_annual_report,
+    fetch_jpmorgan_annual_report,
+    fetch_microsoft_annual_report,
+    fetch_nvidia_annual_report,
+    fetch_pfizer_annual_report,
+    fetch_walmart_annual_report,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -16,13 +25,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--ticker",
         required=True,
-        choices=["AAPL", "MSFT"],
+        choices=["AAPL", "JPM", "MSFT", "WMT", "NVDA", "PFE", "KO", "XOM"],
         help="Ticker supported by the current source adapter.",
     )
     parser.add_argument(
         "--year",
         type=int,
-        help="Fiscal year. AAPL discovers recent reports; MSFT defaults to its newest configured official PDF.",
+        help="Fiscal year. AAPL discovers recent reports; other companies use configured official PDFs.",
     )
     parser.add_argument(
         "--knowledge-dir",
@@ -52,7 +61,13 @@ def main() -> None:
     try:
         fetcher = {
             "AAPL": fetch_apple_annual_report,
+            "KO": fetch_coca_cola_annual_report,
+            "XOM": fetch_exxonmobil_annual_report,
+            "JPM": fetch_jpmorgan_annual_report,
             "MSFT": fetch_microsoft_annual_report,
+            "NVDA": fetch_nvidia_annual_report,
+            "PFE": fetch_pfizer_annual_report,
+            "WMT": fetch_walmart_annual_report,
         }[args.ticker]
         report = fetcher(
             report_year=args.year,

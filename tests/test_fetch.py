@@ -6,7 +6,7 @@ import pytest
 from market_research import fetch
 
 
-@pytest.mark.parametrize("ticker", ["AAPL", "MSFT"])
+@pytest.mark.parametrize("ticker", ["AAPL", "JPM", "MSFT", "WMT", "NVDA", "PFE", "KO", "XOM"])
 def test_fetch_cli_dispatches_to_requested_company(monkeypatch, capsys, tmp_path, ticker):
     calls = []
 
@@ -20,8 +20,18 @@ def test_fetch_cli_dispatches_to_requested_company(monkeypatch, capsys, tmp_path
     def wrong_fetcher(**kwargs):
         raise AssertionError("Wrong company adapter selected")
 
-    monkeypatch.setattr(fetch, "fetch_apple_annual_report", requested_fetcher if ticker == "AAPL" else wrong_fetcher)
-    monkeypatch.setattr(fetch, "fetch_microsoft_annual_report", requested_fetcher if ticker == "MSFT" else wrong_fetcher)
+    adapters = {
+        "AAPL": "fetch_apple_annual_report",
+        "KO": "fetch_coca_cola_annual_report",
+        "XOM": "fetch_exxonmobil_annual_report",
+        "JPM": "fetch_jpmorgan_annual_report",
+        "MSFT": "fetch_microsoft_annual_report",
+        "NVDA": "fetch_nvidia_annual_report",
+        "PFE": "fetch_pfizer_annual_report",
+        "WMT": "fetch_walmart_annual_report",
+    }
+    for symbol, adapter in adapters.items():
+        monkeypatch.setattr(fetch, adapter, requested_fetcher if ticker == symbol else wrong_fetcher)
     monkeypatch.setattr(sys, "argv", ["fetch", "--ticker", ticker, "--year", "2025", "--knowledge-dir", str(tmp_path)])
     fetch.main()
     assert calls == [{"report_year": 2025, "knowledge_dir": tmp_path, "force": False, "timeout": 30.0}]

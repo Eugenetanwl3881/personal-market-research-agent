@@ -36,8 +36,9 @@ necessary before claiming general improvement.
 
 ## Document retrieval
 
-`retrieval_cases.json` is a manually labelled evaluation set of twenty-three questions
-for Apple, Microsoft, and methodology documents. It is outside `knowledge/` so questions and expected
+`retrieval_cases.json` is a manually labelled evaluation set of thirty-three questions
+for Apple, Microsoft, JPMorgan Chase, Walmart, NVIDIA, Pfizer, Coca-Cola,
+ExxonMobil, and methodology documents. It is outside `knowledge/` so questions and expected
 answers cannot accidentally become retrieval evidence.
 
 Current defaults are hybrid, vector threshold 0.45, and keyword/vector weights

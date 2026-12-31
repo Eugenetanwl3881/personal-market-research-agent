@@ -216,7 +216,6 @@ def test_real_report_metadata_keeps_apple_and_microsoft_distinct(corpus_document
     ("missing-microsoft-report-year", "MSFT", 2024),
     ("missing-apple-workforce-report-year", "AAPL", 2024),
     ("missing-microsoft-cloud-report-year", "MSFT", 2023),
-    ("missing-nvidia-report-company", "NVDA", 2025),
 ])
 def test_missing_report_labels_remain_valid_for_local_corpus(case_id, ticker, year, corpus_documents):
     """Adding a requested report requires revisiting its unanswerable label."""

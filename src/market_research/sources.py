@@ -29,6 +29,41 @@ MICROSOFT_COMPANY = "Microsoft Corporation"
 MICROSOFT_REPORT_URLS = {
     2025: "https://microsoft.gcs-web.com/static-files/9640e86d-a99f-4502-934d-1d3c883fa786",
 }
+JPMORGAN_TICKER = "JPM"
+JPMORGAN_COMPANY = "JPMorgan Chase & Co."
+JPMORGAN_REPORT_URLS = {
+    2024: "https://www.jpmorganchase.com/content/dam/jpmc/jpmorgan-chase-and-co/investor-relations/documents/annualreport-2024.pdf",
+    2025: "https://www.jpmorganchase.com/content/dam/jpmc/jpmorgan-chase-and-co/investor-relations/documents/annualreport-2025.pdf",
+}
+WALMART_TICKER = "WMT"
+WALMART_COMPANY = "Walmart Inc."
+WALMART_REPORT_URLS = {
+    # The SEC Form 10-K PDF has a usable text layer for RAG extraction. The
+    # similarly named annual-report PDF is presentation-oriented and its text
+    # layer is not reliably extractable by pypdf.
+    2024: "https://stock.walmart.com/_assets/_1a9b2ecde815f476eb7ba08b9c77bd49/walmart/sec/0000104169-24-000056/0000104169-24-000056.pdf",
+    2025: "https://corporate.walmart.com/content/dam/corporate/documents/newsroom/2025/04/24/walmart-releases-2025-annual-report-and-proxy-statement/walmart-inc-2025-annual-report.pdf",
+}
+NVIDIA_TICKER = "NVDA"
+NVIDIA_COMPANY = "NVIDIA Corporation"
+NVIDIA_REPORT_URLS = {
+    2025: "https://s201.q4cdn.com/141608511/files/doc_financials/2025/annual/NVIDIA-2025-Annual-Report.pdf",
+}
+PFIZER_TICKER = "PFE"
+PFIZER_COMPANY = "Pfizer Inc."
+PFIZER_REPORT_URLS = {
+    2025: "https://www.sec.gov/Archives/edgar/data/78003/000007800326000038/pfe-ars2026.pdf",
+}
+COCA_COLA_TICKER = "KO"
+COCA_COLA_COMPANY = "The Coca-Cola Company"
+COCA_COLA_REPORT_URLS = {
+    2025: "https://investors.coca-colacompany.com/filings-reports/all-sec-filings/content/0001628280-26-010047/0001628280-26-010047.pdf",
+}
+EXXONMOBIL_TICKER = "XOM"
+EXXONMOBIL_COMPANY = "Exxon Mobil Corporation"
+EXXONMOBIL_REPORT_URLS = {
+    2025: "https://investor.exxonmobil.com/sec-filings/annual-reports/content/0000034088-26-000045/0000034088-26-000045.pdf",
+}
 DEFAULT_DOWNLOAD_TIMEOUT = 30.0
 MAX_REPORT_SIZE_BYTES = 50 * 1024 * 1024
 
@@ -254,4 +289,185 @@ def fetch_microsoft_annual_report(
         pdf_path=pdf_path,
         metadata_path=metadata_path,
         source_url=source_url,
+    )
+
+
+def _fetch_configured_annual_report(
+    *,
+    ticker: str,
+    company: str,
+    report_urls: dict[int, str],
+    report_year: int | None,
+    knowledge_dir: str | Path | None,
+    force: bool,
+    timeout: float,
+    opener: Callable[..., Any],
+) -> DownloadedReport:
+    """Download a configured official annual report and write its sidecar."""
+    if timeout <= 0:
+        raise ValueError("timeout must be greater than zero.")
+
+    year = max(report_urls) if report_year is None else report_year
+    if year not in report_urls:
+        supported = ", ".join(str(value) for value in sorted(report_urls))
+        raise ValueError(
+            f"No official {ticker} PDF is configured for fiscal year {year}. "
+            f"Configured years: {supported}."
+        )
+
+    directory = Path(knowledge_dir) if knowledge_dir else Path("knowledge")
+    company_directory = directory / "raw" / ticker.lower()
+    pdf_path = company_directory / f"annual_report_{year}.pdf"
+    metadata_path = pdf_path.with_suffix(".yaml")
+    if (pdf_path.exists() or metadata_path.exists()) and not force:
+        raise FileExistsError(
+            f"Report or metadata already exists: {pdf_path}. Use force=True to replace it."
+        )
+
+    source_url = report_urls[year]
+    metadata = KnowledgeDocumentMetadata(
+        ticker=ticker,
+        company=company,
+        document_type="annual_report",
+        source_name=f"{company} {year} Form 10-K Annual Report",
+        source_url=source_url,
+        fiscal_year=year,
+        document_version="1",
+        last_reviewed=date.today(),
+    ).model_dump(mode="json", exclude_none=True)
+    content = _download_pdf(source_url, timeout=timeout, opener=opener)
+    _atomic_write(pdf_path, content)
+    _atomic_write(metadata_path, yaml.safe_dump(metadata, sort_keys=False, allow_unicode=True))
+    return DownloadedReport(
+        ticker=ticker,
+        report_year=year,
+        pdf_path=pdf_path,
+        metadata_path=metadata_path,
+        source_url=source_url,
+    )
+
+
+def fetch_jpmorgan_annual_report(
+    *,
+    report_year: int | None = None,
+    knowledge_dir: str | Path | None = None,
+    force: bool = False,
+    timeout: float = DEFAULT_DOWNLOAD_TIMEOUT,
+    opener: Callable[..., Any] = urlopen,
+) -> DownloadedReport:
+    """Download a configured official JPMorgan Chase annual report."""
+    return _fetch_configured_annual_report(
+        ticker=JPMORGAN_TICKER,
+        company=JPMORGAN_COMPANY,
+        report_urls=JPMORGAN_REPORT_URLS,
+        report_year=report_year,
+        knowledge_dir=knowledge_dir,
+        force=force,
+        timeout=timeout,
+        opener=opener,
+    )
+
+
+def fetch_walmart_annual_report(
+    *,
+    report_year: int | None = None,
+    knowledge_dir: str | Path | None = None,
+    force: bool = False,
+    timeout: float = DEFAULT_DOWNLOAD_TIMEOUT,
+    opener: Callable[..., Any] = urlopen,
+) -> DownloadedReport:
+    """Download a configured official Walmart annual report."""
+    return _fetch_configured_annual_report(
+        ticker=WALMART_TICKER,
+        company=WALMART_COMPANY,
+        report_urls=WALMART_REPORT_URLS,
+        report_year=report_year,
+        knowledge_dir=knowledge_dir,
+        force=force,
+        timeout=timeout,
+        opener=opener,
+    )
+
+
+def fetch_nvidia_annual_report(
+    *,
+    report_year: int | None = None,
+    knowledge_dir: str | Path | None = None,
+    force: bool = False,
+    timeout: float = DEFAULT_DOWNLOAD_TIMEOUT,
+    opener: Callable[..., Any] = urlopen,
+) -> DownloadedReport:
+    """Download a configured official NVIDIA annual report."""
+    return _fetch_configured_annual_report(
+        ticker=NVIDIA_TICKER,
+        company=NVIDIA_COMPANY,
+        report_urls=NVIDIA_REPORT_URLS,
+        report_year=report_year,
+        knowledge_dir=knowledge_dir,
+        force=force,
+        timeout=timeout,
+        opener=opener,
+    )
+
+
+def fetch_pfizer_annual_report(
+    *,
+    report_year: int | None = None,
+    knowledge_dir: str | Path | None = None,
+    force: bool = False,
+    timeout: float = DEFAULT_DOWNLOAD_TIMEOUT,
+    opener: Callable[..., Any] = urlopen,
+) -> DownloadedReport:
+    """Download a configured official Pfizer annual report."""
+    return _fetch_configured_annual_report(
+        ticker=PFIZER_TICKER,
+        company=PFIZER_COMPANY,
+        report_urls=PFIZER_REPORT_URLS,
+        report_year=report_year,
+        knowledge_dir=knowledge_dir,
+        force=force,
+        timeout=timeout,
+        opener=opener,
+    )
+
+
+def fetch_coca_cola_annual_report(
+    *,
+    report_year: int | None = None,
+    knowledge_dir: str | Path | None = None,
+    force: bool = False,
+    timeout: float = DEFAULT_DOWNLOAD_TIMEOUT,
+    opener: Callable[..., Any] = urlopen,
+) -> DownloadedReport:
+    """Download a configured official Coca-Cola annual report."""
+    return _fetch_configured_annual_report(
+        ticker=COCA_COLA_TICKER,
+        company=COCA_COLA_COMPANY,
+        report_urls=COCA_COLA_REPORT_URLS,
+        report_year=report_year,
+        knowledge_dir=knowledge_dir,
+        force=force,
+        timeout=timeout,
+        opener=opener,
+    )
+
+
+def fetch_exxonmobil_annual_report(
+    *,
+    report_year: int | None = None,
+    knowledge_dir: str | Path | None = None,
+    force: bool = False,
+    timeout: float = DEFAULT_DOWNLOAD_TIMEOUT,
+    opener: Callable[..., Any] = urlopen,
+) -> DownloadedReport:
+    """Download a configured official Exxon Mobil annual report."""
+    return _fetch_configured_annual_report(
+        ticker=EXXONMOBIL_TICKER,
+        company=EXXONMOBIL_COMPANY,
+        report_urls=EXXONMOBIL_REPORT_URLS,
+        report_year=report_year,
+        knowledge_dir=knowledge_dir,
+        force=force,
+        timeout=timeout,
+        opener=opener,
     )

@@ -57,9 +57,11 @@
   metadata without extraction/splitting or new embeddings, including removed fields.
 - Standalone `market-research-index` command for explicit knowledge ingestion.
 - Deterministic RAG retrieval evaluation cases for company, methodology, and ticker filtering.
-- Real-embedding retrieval evaluation command with twenty-three labelled cases,
-  including paraphrases, missing reports/issuers, and a company false premise,
-  with saved evidence and baseline metrics.
+- Real-embedding retrieval evaluation command with thirty-three labelled cases,
+  covering Apple, Microsoft, JPMorgan Chase, Walmart, NVIDIA, Pfizer, Coca-Cola,
+  Exxon Mobil, paraphrases, missing
+  reports/issuers, company isolation, year isolation, and a company false
+  premise, with saved evidence and baseline metrics.
 - Vector-only, BM25-only, and hybrid evaluation modes with separate result files
   and retrieval/setup timing; normal research continues to use hybrid.
 - Evaluator vector-threshold override with validation and a saved version-3
@@ -76,6 +78,10 @@
 - PDF page numbers in reference evidence and rendered references.
 - Automated Apple annual-report download with generated and validated sidecar metadata.
 - Verified Microsoft fiscal-2025 Form 10-K PDF downloader, validated sidecar, and page-labelled evaluation cases; retrieval ranking unchanged.
+- Verified JPMorgan Chase 2025 and Walmart 2025/2024 official filing downloaders,
+  validated sidecars, and cross-sector/company-year isolation evaluation cases.
+- Verified NVIDIA, Pfizer, Coca-Cola, and Exxon Mobil 2025 official filing
+  downloaders, validated sidecars, and an eight-company cross-sector corpus.
 - Reference evidence passed to the answer model with source labels.
 - Graph-step and token-level hybrid streaming in the CLI.
 - Mocked tests for normal and failure scenarios.

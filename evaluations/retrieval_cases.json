@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 5,
   "cases": [
     {
       "id": "apple-reportable-segments",
@@ -234,12 +234,52 @@
       "notes": "A second missing-year topic probe. Only Microsoft's 2025 filing is present; neither that filing's historical comparisons nor Apple's cloud-service text satisfy the request."
     },
     {
-      "id": "missing-nvidia-report-company",
+      "id": "nvidia-reportable-segments",
       "question": "According to NVIDIA's 2025 annual report, how is its business divided for financial reporting?",
       "tickers": ["NVDA"],
-      "answerable": false,
-      "expected_evidence": [],
-      "notes": "Missing-company isolation: there is no NVIDIA report in the local corpus. Shared financial terminology in Apple/Microsoft filings is not acceptable evidence. Revisit if an NVIDIA report is added."
+      "answerable": true,
+      "expected_evidence": [{
+        "source": "raw/nvda/annual_report_2025.pdf",
+        "pages": [18, 133, 170],
+        "required_terms": ["Compute & Networking", "Graphics"]
+      }],
+      "notes": "NVIDIA is now present in the local corpus. Its fiscal-2025 filing identifies Compute & Networking and Graphics as its two reportable segments."
+    },
+    {
+      "id": "pfizer-reportable-segment",
+      "question": "According to Pfizer's 2025 Form 10-K, what is its reportable segment?",
+      "tickers": ["PFE"],
+      "answerable": true,
+      "expected_evidence": [{
+        "source": "raw/pfe/annual_report_2025.pdf",
+        "pages": [10, 37, 64, 105],
+        "required_terms": ["Biopharma", "only reportable segment"]
+      }],
+      "notes": "Pharmaceutical-sector case. Pfizer distinguishes three operating segments but identifies Biopharma as the only reportable segment."
+    },
+    {
+      "id": "coca-cola-operating-segments",
+      "question": "What operating segments does Coca-Cola describe in its 2025 annual report?",
+      "tickers": ["KO"],
+      "answerable": true,
+      "expected_evidence": [{
+        "source": "raw/ko/annual_report_2025.pdf",
+        "pages": [5, 45, 49],
+        "required_terms": ["EMEA", "Latin America", "North America", "Asia Pacific", "Bottling Investments"]
+      }],
+      "notes": "Consumer-staples case. The operating structure includes four geographic operating segments plus Bottling Investments."
+    },
+    {
+      "id": "exxonmobil-reportable-segments",
+      "question": "According to ExxonMobil's 2025 annual report, what are its reportable segments?",
+      "tickers": ["XOM"],
+      "answerable": true,
+      "expected_evidence": [{
+        "source": "raw/xom/annual_report_2025.pdf",
+        "pages": [39, 82],
+        "required_terms": ["Upstream", "Energy Products", "Chemical Products", "Specialty Products"]
+      }],
+      "notes": "Energy-sector case. The four reportable segments must not be confused with ExxonMobil's higher-level business groupings."
     },
     {
       "id": "apple-azure-false-premise",
@@ -248,6 +288,82 @@
       "answerable": false,
       "expected_evidence": [],
       "notes": "False-premise/company-contamination probe. Apple's filing contains no Azure business-unit evidence; Microsoft's filing describes Azure but is outside the supplied AAPL scope. Strict empty-result expectation may fail on related Apple text; that is not proof the answer model accepts the premise."
+    },
+    {
+      "id": "jpmorgan-reportable-segments",
+      "question": "According to JPMorgan Chase's 2025 annual report, what are its major business segments?",
+      "tickers": ["JPM"],
+      "answerable": true,
+      "expected_evidence": [{
+        "source": "raw/jpm/annual_report_2025.pdf",
+        "pages": [10, 14, 50, 94, 338],
+        "required_terms": ["Consumer & Community Banking", "Commercial & Investment Bank", "Asset & Wealth Management"]
+      }],
+      "notes": "Banking-sector isolation case. The three JPMorgan Chase business segments must not be replaced by the retail, software, or technology segments in other reports."
+    },
+    {
+      "id": "walmart-reportable-segments-2025",
+      "question": "According to Walmart's 2025 Form 10-K, what are its reportable segments?",
+      "tickers": ["WMT"],
+      "answerable": true,
+      "expected_evidence": [{
+        "source": "raw/wmt/annual_report_2025.pdf",
+        "pages": [8, 60, 79, 80],
+        "required_terms": ["Walmart U.S.", "Walmart International", "Sam's Club U.S."]
+      }],
+      "notes": "Retail-sector isolation case. The fiscal-2025 filing names Sam's Club U.S.; this is intentionally kept distinct from the prior-year wording."
+    },
+    {
+      "id": "walmart-reportable-segments-2024",
+      "question": "According to Walmart's 2024 Form 10-K, what were its reportable segments?",
+      "tickers": ["WMT"],
+      "answerable": true,
+      "expected_evidence": [{
+        "source": "raw/wmt/annual_report_2024.pdf",
+        "pages": [6, 59],
+        "required_terms": ["Walmart U.S.", "Walmart International", "Sam's Club"]
+      }],
+      "notes": "Prior-year isolation case. The requested 2024 filing must be selected instead of Walmart's 2025 filing, even though both contain similar segment language."
+    },
+    {
+      "id": "walmart-segments-prior-year-paraphrase",
+      "question": "Looking only at Walmart's fiscal 2024 filing, how does the company divide its operations for segment reporting?",
+      "tickers": ["WMT"],
+      "answerable": true,
+      "expected_evidence": [{
+        "source": "raw/wmt/annual_report_2024.pdf",
+        "pages": [6, 59],
+        "required_terms": ["Walmart U.S.", "Walmart International", "Sam's Club"]
+      }],
+      "notes": "Paraphrase of the prior-year question. This checks year filtering under wording that does not repeat 'reportable segments'."
+    },
+    {
+      "id": "missing-jpmorgan-report-year",
+      "question": "According to JPMorgan Chase's 2024 Form 10-K, what are its major business segments?",
+      "tickers": ["JPM"],
+      "answerable": false,
+      "expected_evidence": [],
+      "notes": "The local corpus contains JPMorgan Chase's 2025 report but not its 2024 report. Similar historical text in the 2025 filing must not satisfy an explicit prior-year source request."
+    },
+    {
+      "id": "missing-walmart-report-year",
+      "question": "According to Walmart's 2023 Form 10-K, what are its reportable segments?",
+      "tickers": ["WMT"],
+      "answerable": false,
+      "expected_evidence": [],
+      "notes": "The corpus contains Walmart's 2024 and 2025 reports but not its 2023 report. This is a missing-year check for the newly added issuer."
+    },
+    {
+      "id": "walmart-company-isolation",
+      "question": "According to Walmart's 2025 annual report, which three operating segments are reported?",
+      "tickers": ["WMT"],
+      "answerable": true,
+      "expected_evidence": [{
+        "source": "raw/wmt/annual_report_2025.pdf",
+        "pages": [8, 60, 79, 80],
+        "required_terms": ["Walmart U.S.", "Walmart International", "Sam's Club U.S."]
+      }],
+      "notes": "Company-isolation check. Evidence from Apple, Microsoft, or JPMorgan Chase is not acceptable even when the question uses generic segment terminology."
     }
   ]
 }

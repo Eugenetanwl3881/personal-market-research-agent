@@ -7,9 +7,21 @@ import yaml
 
 from market_research.sources import (
     APPLE_REPORT_URL_TEMPLATE,
+    COCA_COLA_REPORT_URLS,
+    EXXONMOBIL_REPORT_URLS,
+    JPMORGAN_REPORT_URLS,
     MICROSOFT_REPORT_URLS,
+    NVIDIA_REPORT_URLS,
+    PFIZER_REPORT_URLS,
+    WALMART_REPORT_URLS,
     fetch_apple_annual_report,
+    fetch_coca_cola_annual_report,
+    fetch_exxonmobil_annual_report,
+    fetch_jpmorgan_annual_report,
     fetch_microsoft_annual_report,
+    fetch_nvidia_annual_report,
+    fetch_pfizer_annual_report,
+    fetch_walmart_annual_report,
 )
 
 
@@ -167,3 +179,43 @@ def test_fetch_microsoft_default_year_and_explicit_force_replace(tmp_path: Path)
     assert report.report_year == replaced.report_year == max(MICROSOFT_REPORT_URLS)
     assert report.pdf_path == replaced.pdf_path
     assert replaced.pdf_path.read_bytes() == b"%PDF-1.7\nreplacement"
+
+
+@pytest.mark.parametrize(
+    ("fetcher", "urls", "ticker", "company"),
+    [
+        (fetch_jpmorgan_annual_report, JPMORGAN_REPORT_URLS, "JPM", "JPMorgan Chase & Co."),
+        (fetch_walmart_annual_report, WALMART_REPORT_URLS, "WMT", "Walmart Inc."),
+        (fetch_nvidia_annual_report, NVIDIA_REPORT_URLS, "NVDA", "NVIDIA Corporation"),
+        (fetch_pfizer_annual_report, PFIZER_REPORT_URLS, "PFE", "Pfizer Inc."),
+        (fetch_coca_cola_annual_report, COCA_COLA_REPORT_URLS, "KO", "The Coca-Cola Company"),
+        (fetch_exxonmobil_annual_report, EXXONMOBIL_REPORT_URLS, "XOM", "Exxon Mobil Corporation"),
+    ],
+)
+def test_configured_company_report_writes_official_metadata(tmp_path, fetcher, urls, ticker, company):
+    captured = []
+
+    def fake_opener(request, timeout):
+        captured.append(request.full_url)
+        return FakeResponse(b"%PDF-1.7\nconfigured report")
+
+    report = fetcher(report_year=2025, knowledge_dir=tmp_path, opener=fake_opener)
+    metadata = yaml.safe_load(report.metadata_path.read_text(encoding="utf-8"))
+
+    assert captured == [urls[2025]]
+    assert report.ticker == ticker
+    assert report.pdf_path == tmp_path / "raw" / ticker.lower() / "annual_report_2025.pdf"
+    assert metadata["ticker"] == ticker
+    assert metadata["company"] == company
+    assert metadata["fiscal_year"] == 2025
+    assert metadata["document_type"] == "annual_report"
+
+
+def test_walmart_prior_year_is_explicitly_configured(tmp_path):
+    report = fetch_walmart_annual_report(
+        report_year=2024,
+        knowledge_dir=tmp_path,
+        opener=lambda request, timeout: FakeResponse(b"%PDF-1.7\nprior year"),
+    )
+    assert report.report_year == 2024
+    assert report.source_url == WALMART_REPORT_URLS[2024]
